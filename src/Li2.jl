@@ -178,6 +178,8 @@ reli2(x::Real) = _reli2(float(x))
 _reli2(x::Float16) = oftype(x, _reli2(Float32(x)))
 
 function _reli2(x::T)::T where T
+    isinf(x) && return oftype(x, -Inf)
+
     # transform to [0, 1/2]
     if x < -one(x)
         l = log(one(x) - x)
@@ -239,6 +241,9 @@ _li2(z::ComplexF16) = oftype(z, _li2(ComplexF32(z)))
 
 # overload for complex types for which li2_approx uses pre-computed Bernoulli numbers
 function _li2(z::Complex{T})::Complex{T} where {T<:Union{Float32, Float64}}
+    isnan(z) && return oftype(z, NaN)
+    isinf(z) && return oftype(z, -Inf)
+
     rz, iz = reim(z)
 
     if iszero(iz)
@@ -260,7 +265,7 @@ function _li2(z::Complex{T})::Complex{T} where {T<:Union{Float32, Float64}}
                     li2_approx(-clog1p(-z))
                 end
             else # Re(z) > 1/2
-                if nz <= 2*rz
+                if nz/2 <= rz # avoids overflow of 2*rz
                     l = -clog(z)
                     -li2_approx(l) + l*clog1p(-z) + zeta2(T)
                 else # |z|^2 > 2*Re(z)
@@ -273,6 +278,9 @@ end
 
 # overload for generic complex types
 function _li2(z::Complex{T})::Complex{T} where T
+    isnan(z) && return oftype(z, NaN)
+    isinf(z) && return oftype(z, -Inf)
+
     rz, iz = reim(z)
 
     if iszero(iz)
@@ -294,7 +302,7 @@ function _li2(z::Complex{T})::Complex{T} where T
                     li2_approx(z)
                 end
             else # Re(z) > 1/2
-                if nz <= 2*rz
+                if nz/2 <= rz # avoids overflow of 2*rz
                     -li2_approx(one(BigFloat) - z) - clog(z)*clog1p(-z) + zeta2(BigFloat)
                 else # |z|^2 > 2*Re(z)
                     -li2_approx(inv(z)) - one(BigFloat)/2*clog(-z)^2 - zeta2(BigFloat)

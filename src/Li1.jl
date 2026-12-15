@@ -18,7 +18,9 @@ julia> reli1(BigFloat("0.5"))
 0.6931471805599453094172321214581765680755001343602552541206800094933936219696955
 ```
 """
-function reli1(x::Real)
+reli1(x::Real) = _reli1(float(x))
+
+function _reli1(x::Real)
     if x == zero(x)
         x
     elseif x < one(x)
@@ -57,7 +59,9 @@ julia> li1(BigFloat("1.0") + 1im)
 -0.0 + 1.570796326794896619231321691639751442098584699687552910487472296153908203143099im
 ```
 """
-function li1(z::Complex)
+li1(z::Complex) = _li1(float(z))
+
+function _li1(z::Complex)
     if iszero(z)
         z
     else

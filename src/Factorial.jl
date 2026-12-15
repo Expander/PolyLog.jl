@@ -149,3 +149,19 @@ function inv_fac(n::Integer, ::Type{T})::T where T
         float(inv(factorial(big(n))))
     end
 end
+
+# returns l^m/m! for m >= 0, avoiding intermediate overflow of l^m
+# and m!
+function pow_inv_fac(l, m::Integer, ::Type{T}) where T
+    if !issimplefloat(T) || m + 1 <= length(INVERSE_FACTORIALS)
+        r = l^m*inv_fac(m, T)
+        isfinite(r) && return r
+    end
+
+    r = one(l)
+    for j in 1:m
+        r *= l/T(j)
+        iszero(r) && break
+    end
+    r
+end

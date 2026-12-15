@@ -119,4 +119,20 @@ end
     # test value that causes overflow if squared
     @test PolyLog.li2(1e300 + 1im) ≈ -238582.12510339421 + 2170.13532372464im rtol=eps(Float64)
     @test PolyLog.li2(1.0 + 1e300im) ≈ -238585.82620504462 + 1085.06766186232im rtol=eps(Float64)
+
+    # |z|^2 overflows: must not select the 1 - z reflection
+    @test PolyLog.li2(1e308 + 1.0im) ≈ -251476.34130807768 + 2228.0055990239632im rtol=4*eps(Float64)
+    @test PolyLog.li2(1.7e308 - 1e5im) ≈ -251852.80163509981 - 2229.6726168392873im rtol=4*eps(Float64)
+    @test PolyLog.li(2, 1e308 + 1.0im) ≈ -251476.34130807768 + 2228.0055990239632im rtol=4*eps(Float64)
+    @test PolyLog.li2(ComplexF32(3f38 + 1im)) ≈ ComplexF32(-3921.4106767090691 + 278.33519996701087im) rtol=4*eps(Float32)
+
+    # infinite arguments
+    @test PolyLog.reli2(Inf) == -Inf
+    @test PolyLog.reli2(-Inf) == -Inf
+    @test PolyLog.reli2(BigFloat(-Inf)) == -Inf
+    @test PolyLog.li2(Complex(-Inf, 0.0)) == Complex(-Inf, 0.0)
+    @test PolyLog.li2(Complex(Inf, 0.0)) == Complex(-Inf, 0.0)
+    @test PolyLog.li2(Complex(1.0, Inf)) == Complex(-Inf, 0.0)
+    @test PolyLog.li2(Complex(BigFloat(-Inf), 0)) == Complex(-Inf, 0)
+    @test isnan(PolyLog.li2(Complex(NaN, 1.0)))
 end

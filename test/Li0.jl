@@ -44,8 +44,24 @@
     @test PolyLog.li0(2//1 + 0//1im) ≈ -2.0
     @test PolyLog.li0(2 + 0im) ≈ -2.0
 
+    # pole at z = 1
     @test PolyLog.li0(1.0) == Inf
-    @test isnan(PolyLog.li0(1.0 + 0.0im))
+    @test PolyLog.li0(1.0 + 0.0im) == Inf
+    @test !isnan(PolyLog.li0(1.0 + 0.0im))
+    @test PolyLog.li0(1) == Inf
+    @test PolyLog.li0(1 + 0im) == Inf
+
+    # limit z -> Inf
+    @test PolyLog.li0(Inf) == -1.0
+    @test PolyLog.li0(-Inf) == -1.0
+    @test PolyLog.li0(BigFloat(Inf)) == -1
+    @test PolyLog.li0(Complex(Inf, 0.0)) == -1.0
+    @test PolyLog.li0(Complex(1.0, -Inf)) == -1.0
+
+    # integer arguments are converted to floating point
+    @test PolyLog.li0(0) isa Float64
+    @test PolyLog.li0(0 + 0im) isa ComplexF64
+    @test PolyLog.li0(big(0)) isa BigFloat
 
     # test value that causes overflow if squared
     @test PolyLog.li0(1e300 + 1im) ≈ -1.0 rtol=eps(Float64)

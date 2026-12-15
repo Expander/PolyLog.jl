@@ -32,4 +32,12 @@
     # test value that causes overflow if squared
     @test PolyLog.li5(1e300 + 1im) ≈ -1.3105197831948743e12 + 2.980481322754618e10im rtol=eps(Float64)
     @test PolyLog.li5(1.0 + 1e300im) ≈ -1.31072310968392418e12 + 1.490286896860219e10im rtol=eps(Float64)
+
+    # infinite arguments
+    for x in (Inf, -Inf)
+        @test PolyLog.li5(Complex(x, 0.0)) == Complex(-Inf, 0.0)
+        @test PolyLog.li5(Complex(1.0, x)) == Complex(-Inf, 0.0)
+        @test PolyLog.li5(Complex(x, x)) == Complex(-Inf, 0.0)
+    end
+    @test isnan(PolyLog.li5(Complex(NaN, 1.0)))
 end

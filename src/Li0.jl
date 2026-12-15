@@ -18,9 +18,15 @@ julia> li0(BigFloat("0.25"))
 0.3333333333333333333333333333333333333333333333333333333333333333333333333333348
 ```
 """
-function li0(z::Number)
+li0(z::Number) = _li0(float(z))
+
+function _li0(z::Number)
     if iszero(z)
         z
+    elseif isinf(z)
+        -one(z)
+    elseif z isa Complex && isone(z)
+        oftype(z, Inf) # pole at z = 1
     else
         z/(1 - z)
     end

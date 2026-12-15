@@ -59,4 +59,16 @@
     # test value that causes overflow if squared
     @test PolyLog.li1(1e300 + 1im) ≈ -690.77552789821371 + 3.14159265358979im rtol=eps(Float64)
     @test PolyLog.li1(1.0 + 1e300im) ≈ -690.77552789821371 + 1.5707963267948966im rtol=eps(Float64)
+
+    # integer and rational arguments are converted to floating point
+    @test PolyLog.reli1(1) == Inf
+    @test PolyLog.reli1(big(1)) == Inf
+    @test PolyLog.reli1(big(1)) isa BigFloat
+    @test PolyLog.reli1(1//1) == Inf
+    @test PolyLog.reli1(1//1) isa Float64
+    @test PolyLog.reli1(0) isa Float64
+    @test PolyLog.reli1(2) isa Float64
+    @test PolyLog.li1(0) isa ComplexF64
+    @test PolyLog.li1(0 + 0im) isa ComplexF64
+    @test PolyLog.li1(big(0)) isa Complex{BigFloat}
 end

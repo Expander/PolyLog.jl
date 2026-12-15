@@ -10,6 +10,9 @@ Returns the real n-th order polylogarithm
 The implementation for ``n < 0`` is an adaptation of
 [[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)].
 
+For ``n \\le 0`` the function has a pole at ``x = 1``, where `Inf` is
+returned.
+
 Author: Alexander Voigt
 
 License: MIT
@@ -23,7 +26,7 @@ julia> reli(10, BigFloat("1.0"))
 1.000994575127818085337145958900319017006019531564477517257788994636291465151908
 ```
 """
-reli(n::Integer, x::Real) = _reli(n, float(x))
+reli(n::Integer, x::Real) = _reli(signed_n(n), float(x))
 
 _reli(n::Integer, x::Float16) = oftype(x, _reli(n, Float32(x)))
 
@@ -31,9 +34,9 @@ _reli(n::Integer, x::Float32) = oftype(x, _reli(n, Float64(x)))
 
 function _reli(n::Integer, x::Real)
     isnan(x) && return oftype(x, NaN)
-    isinf(x) && return oftype(x, -Inf)
+    isinf(x) && return reli_inf(n, x)
     iszero(x) && return x
-    x == one(x) && return zeta(n, typeof(x))
+    x == one(x) && return n <= 0 ? oftype(x, Inf) : zeta(n, typeof(x))
     x == -one(x) && return neg_eta(n, typeof(x))
 
     if n < 0
@@ -86,6 +89,9 @@ Returns the complex n-th order polylogarithm
 The implementation for ``n < 0`` is an adaptation of
 [[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)].
 
+For ``n \\le 0`` the function has a pole at ``z = 1``, where `Inf` is
+returned.
+
 If only real arguments ``z\\in\\mathbb{R}`` are considered and one is
 interested only in the real part of the polylogarithm,
 ``\\Re[\\operatorname{Li}_n(z)]``, refer to the function
@@ -106,7 +112,7 @@ julia> li(10, BigFloat("1.0") + 1im)
 0.9999619510320737590142881353792522311832737465811100255090656306086896548837863 + 1.001986433084258078428884002632749111102285607210811280673320176236792560588471im
 ```
 """
-li(n::Integer, z::Complex) = _li(n, float(z))
+li(n::Integer, z::Complex) = _li(signed_n(n), float(z))
 
 li(n::Integer, z::Real) = li(n, Complex(z))
 
@@ -116,13 +122,13 @@ _li(n::Integer, z::ComplexF32) = oftype(z, _li(n, ComplexF64(z)))
 
 function _li(n::Integer, z::Complex{T})::Complex{T} where T
     isnan(z) && return oftype(z, NaN)
-    isinf(z) && return oftype(z, -Inf)
+    isinf(z) && return Complex(reli_inf(n, real(z)), zero(T))
 
     if iszero(imag(z))
         if real(z) <= one(typeof(real(z))) || n <= 0
             return Complex(reli(n, real(z)), imag(z))
         else
-            return Complex(reli(n, real(z)), -convert(T, pi)*inv_fac(n - 1, T)*log(real(z))^(n - 1))
+            return Complex(reli(n, real(z)), -convert(T, pi)*pow_inv_fac(log(real(z)), n - 1, T))
         end
     end
 
@@ -164,57 +170,55 @@ function oddsgn(n, ::Type{T})::T where T
     isodd(n) ? one(T) : -one(T)
 end
 
+# converts an unsigned order n to a signed integer type, such that
+# expressions like n - j do not wrap around
+signed_n(n::Integer) = n
+signed_n(n::Unsigned) = n <= typemax(Int) ? Int(n) : BigInt(n)
+signed_n(n::Bool) = Int(n)
+
+# returns lim_{x -> ±Inf} Re[Li(n,x)]
+function reli_inf(n::Integer, x::Real)
+    if n == 0
+        -one(x)
+    elseif n < 0
+        zero(x)
+    else
+        oftype(x, -Inf)
+    end
+end
+
 # returns r.h.s. of inversion formula for complex z:
 #
 # Li(n,-z) + (-1)^n Li(n,-1/z)
 #    = -log(n,z)^n/n! + 2 sum(r=1:(n÷2), log(z)^(n-2r)/(n-2r)! Li(2r,-1))
-function li_rem(n::Integer, z::Complex{T})::Complex{T} where T
-    l = clog(-z)
-    l2 = l*l;
-    kmax = iseven(n) ? n÷2 : (n - 1)÷2
-    p = iseven(n) ? one(z) : l
-    sum = zero(z)
-
-    for k in kmax:-1:1
-        ifac = inv_fac(n - 2*k, T)
-        iszero(ifac) && return 2*sum
-        old_sum = sum
-        sum += neg_eta(2*k, T)*ifac*p
-        p *= l2
-        sum == old_sum && break
-    end
-
-    2*sum - p*inv_fac(n, T)
-end
+li_rem(n::Integer, z::Complex{T}) where T = inv_rem(n, clog(-z), T)
 
 # returns r.h.s. of inversion formula for real x < -1:
 #
 # Li(n,-x) + (-1)^n Li(n,-1/x)
 #    = -log(n,x)^n/n! + 2 sum(r=1:(n÷2), log(x)^(n-2r)/(n-2r)! Li(2r,-1))
-function reli_rem(n::Integer, x::Real)
-    l = log(-x)
-    l2 = l*l
-    sum = zero(x)
+reli_rem(n::Integer, x::Real) = inv_rem(n, log(-x), typeof(x))
 
-    if iseven(n)
-        p = one(x) # collects l^(2u)
-        for u in 0:(n÷2 - 1)
-            old_sum = sum
-            sum += p*inv_fac(2*u, typeof(x))*neg_eta(n - 2*u, typeof(x))
-            p *= l2
-            sum == old_sum && break
-        end
-    else
-        p = l # collects l^(2u + 1)
-        for u in 0:((n - 3)÷2)
-            old_sum = sum
-            sum += p*inv_fac(2*u + 1, typeof(x))*neg_eta(n - 1 - 2*u, typeof(x))
-            p *= l2
-            sum == old_sum && break
-        end
+# returns r.h.s. of inversion formula, given l = log(-z):
+#
+# -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! Li(n-j,-1))
+#
+# The powers l^j/j! are accumulated incrementally, such that no
+# intermediate l^j or j! overflows.
+function inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T
+    l2 = l*l
+    (j0, q) = iseven(n) ? (0, one(l)) : (1, l) # q collects l^j/j!
+    sum = zero(l)
+
+    for j in j0:2:(n - 2)
+        old_sum = sum
+        sum += neg_eta(n - j, T)*q
+        # for j > |l| the terms decrease monotonically
+        j > abs(l) && sum == old_sum && return 2*sum
+        q *= l2/(T(j + 1)*T(j + 2))
     end
 
-    2*sum - p*inv_fac(n, typeof(x))
+    2*sum - q
 end
 
 # returns Li(n,z) using the series expansion of Li(n,z) for n > 0 and
@@ -266,6 +270,8 @@ end
 # Li(n,z) = gamma(1-n) (-ln(z))^(n-1)
 #           + sum(k=0:Inf, zeta(n-k) ln(z)^k/k!)
 function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
+    issimplefloat(T) && return li_series_unity_neg_float(n, z)
+
     l = clog(z)
     l2 = l*l
     sum = fac(-n, T)*(-l)^(n - 1)
@@ -279,13 +285,81 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
         sum += zeta(n, T)
     end
 
+    old_term = zero(z)
+
     for k in kmin:2:max_n(typeof(n))
         term = zeta(n - k, T)*inv_fac(k, T)*lk
         !isfinite(term) && break
         sum_old = sum
         sum += term
-        sum == sum_old && break
+        # For large |n| the first terms may be negligible compared to
+        # the prefactor, but grow later.  Stop only once the terms
+        # decrease.
+        sum == sum_old && abs(term) < abs(old_term) && break
+        old_term = term
         lk *= l2
+    end
+
+    sum
+end
+
+# Same as li_series_unity_neg, but for Float16, Float32 and Float64,
+# where n! and zeta(n - k) overflow for large |n| although Li(n,z)
+# is finite.  The prefactor gamma(1-n) (-ln(z))^(n-1) and the series
+# coefficients are therefore built up incrementally.  The series
+# coefficients are expressed via the functional equation
+#
+# zeta(-s) = 2 (-1)^((s+1)/2) s!/(2pi)^(s+1) zeta(s+1)   (s odd)
+function li_series_unity_neg_float(n::Integer, z::Complex{T})::Complex{T} where T
+    m = -n # m > 0
+    l = clog(z)
+    l2 = l*l
+
+    # prefactor m!/(-l)^(m+1)
+    pre = fac(m, T)*(-l)^(n - 1)
+    if !isfinite(pre)
+        nl = -l
+        pre = inv(nl)
+        for k in 1:m
+            pre *= T(k)/nl
+            !isfinite(pre) && break
+        end
+    end
+
+    sum = pre
+
+    if iseven(n)
+        kmin = 1
+    else
+        kmin = 2
+        sum += zeta(n, T)
+    end
+
+    # c = s!/(k! (2pi)^(s+1)) l^k with s = k + m odd
+    s = kmin + m
+    twopi = 2*convert(T, pi)
+    c = inv(twopi)
+    for j in 1:s
+        c *= T(j)/twopi
+        !isfinite(c) && break
+    end
+    c = c*(kmin == 1 ? l : l2/2)
+    sgn = iseven((s + 1)÷2) ? one(T) : -one(T)
+    l2twopi2 = l2/(twopi*twopi)
+
+    for k in kmin:2:max_n(typeof(n))
+        term = 2*sgn*zeta(s + 1, T)*c
+        !isfinite(term) && break
+        sum_old = sum
+        sum += term
+        ratio = T(s + 1)*T(s + 2)/(T(k + 1)*T(k + 2))*l2twopi2
+        # For large |n| the first terms may be negligible compared to
+        # the prefactor, but grow later.  Stop only once the terms
+        # decrease.
+        sum == sum_old && abs(ratio) < 1 && break
+        c *= ratio
+        s += 2
+        sgn = -sgn
     end
 
     sum
@@ -298,9 +372,18 @@ end
 function li_series_taylor(n::Integer, z::ComplexOrReal)
     sum = z
     zn = z*z
+    term = z
 
     for k in 2:max_n(typeof(n))
-        term = zn/oftype(real(z), k)^n
+        kf = oftype(real(z), k)
+        p = kf^n
+        term = if n < 0 && (iszero(p) || (issimplefloat(p) && issubnormal(p)))
+            # k^n underflows for n < 0 although z^k/k^n is finite:
+            # use the ratio of consecutive terms instead
+            term*z*(kf/(k - 1))^(-n)
+        else
+            zn/p
+        end
         !isfinite(term) && break
         old_sum = sum
         sum += term

@@ -73,28 +73,29 @@ end
             @test  signbit(imag(PolyLog.li(n, Complex{T}(-0.0, -0.0))))
         end
 
-        zeta = PolyLog.zeta(n, Float64)
+        # Li(n,1) = zeta(n) for n > 0 and Li(n,1) has a pole for n <= 0
+        zeta = n > 0 ? PolyLog.zeta(n, Float64) : Inf
 
         @test PolyLog.reli(n, 1.0) == zeta
         @test PolyLog.reli(n, 1.0f0) ≈ zeta
         @test PolyLog.reli(n, Float16(1.0)) ≈ zeta
         @test PolyLog.reli(n, 1//1) ≈ zeta
         @test PolyLog.reli(n, 1) ≈ zeta
-        @test PolyLog.reli(n, BigFloat("1.0")) == PolyLog.zeta(n, BigFloat)
+        @test PolyLog.reli(n, BigFloat("1.0")) == (n > 0 ? PolyLog.zeta(n, BigFloat) : Inf)
 
         @test PolyLog.li(n, 1.0) == zeta
         @test PolyLog.li(n, 1.0f0) ≈ zeta
         @test PolyLog.li(n, Float16(1.0)) ≈ zeta
         @test PolyLog.li(n, 1//1) ≈ zeta
         @test PolyLog.li(n, 1) ≈ zeta
-        @test PolyLog.li(n, BigFloat("1.0")) == PolyLog.zeta(n, BigFloat)
+        @test PolyLog.li(n, BigFloat("1.0")) == (n > 0 ? PolyLog.zeta(n, BigFloat) : Inf)
 
         @test PolyLog.li(n, 1.0 + 0.0im) == zeta
         @test PolyLog.li(n, 1.0f0 + 0.0f0im) ≈ zeta
         @test PolyLog.li(n, ComplexF16(1.0 + 0.0im)) ≈ zeta
         @test PolyLog.li(n, 1//1 + 0//1im) ≈ zeta
         @test PolyLog.li(n, 1 + 0im) ≈ zeta
-        @test PolyLog.li(n, BigFloat("1.0") + 0im) == PolyLog.zeta(n, BigFloat)
+        @test PolyLog.li(n, BigFloat("1.0") + 0im) == (n > 0 ? PolyLog.zeta(n, BigFloat) : Inf)
     end
 
     # value close to boundary between series 1 and 2 in arXiv:2010.09860
@@ -120,6 +121,70 @@ end
     @test isnan(PolyLog.li(10, BigFloat(NaN)))
     @test isinf(PolyLog.li(10, Inf))
     @test isinf(PolyLog.li(10, BigFloat(Inf)))
+
+    # limits x -> ±Inf: Li(n,x) is a rational function for n <= 0
+    for x in (Inf, -Inf)
+        for T in (Float16, Float32, Float64, BigFloat)
+            @test PolyLog.reli(0, T(x)) == -1
+            @test PolyLog.li(0, Complex{T}(x)) == -1
+            for n in (-10, -2, -1)
+                @test PolyLog.reli(n, T(x)) == 0
+                @test PolyLog.li(n, Complex{T}(x)) == 0
+            end
+            for n in (1, 2, 7)
+                @test PolyLog.reli(n, T(x)) == -Inf
+            end
+        end
+        @test PolyLog.li(0, Complex(1.0, x)) == -1
+        @test PolyLog.li(-3, Complex(1.0, x)) == 0
+    end
+
+    # pole at z = 1 for n <= 0
+    for n in (-10, -1, 0)
+        @test PolyLog.reli(n, 1.0) == Inf
+        @test PolyLog.li(n, 1.0 + 0.0im) == Inf
+        @test PolyLog.reli(n, 1) == Inf
+    end
+    @test PolyLog.reli(0, 1.0) == PolyLog.li0(1.0)
+    @test PolyLog.li(0, 1.0 + 0.0im) == PolyLog.li0(1.0 + 0.0im)
+
+    # large negative n: k^(-n) or n! overflow, although Li(n,x) is finite
+    # (reference values from Taylor series in 8000-bit arithmetic)
+    for (n, x, expected) in (
+        (-200,  0.01,  3.841546398404259e241),
+        (-172,  0.1,   4.634388172486383e248),
+        ( -60, -0.6,  -1.405288037181215e51),
+        (-200, -0.6,   1.1274730561403135e274),
+        (-180, -0.7,   1.3065369696796597e239),
+        (-175, -1.5,  -1.3775457741537068e230))
+        @test PolyLog.reli(n, x) ≈ expected rtol=1e-13
+        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=1e-13
+    end
+    for (n, z, expected) in (
+        (-200,  0.01 + 0.001im, -1.5963976304560764e241 - 4.2648756217304857e241im),
+        (-200, -0.6 + 0.1im,     2.9231624419098927e278 - 8.319926328562425e277im),
+        (-150, -0.6 + 1.0e-9im,  9.669687888829066e186 - 8.659472126280079e179im),
+        (-150,  0.3 + 0.6im,    -1.0782448448955815e252 + 4.876544325072962e251im))
+        @test PolyLog.li(n, z) ≈ expected rtol=1e-13
+    end
+
+    # large n and large |z|: l^n and 1/n! overflow/underflow separately
+    @test PolyLog.li(179, 1e43 + 0im) ≈ 1.0000000000008758e43 - 8.5917506741602987e30im rtol=1e-14
+    @test PolyLog.li(179, 1e43 + 1e30im) ≈ 1.0000000000008758e43 + 9.5917506741617961e30im rtol=1e-14
+    @test PolyLog.li(179, -1e43 + 0im) ≈ -9.9999999999885495e42 rtol=1e-14
+    @test PolyLog.reli(179, -1e43) ≈ -9.9999999999885495e42 rtol=1e-14
+    @test PolyLog.reli(179, 1e43) ≈ 1.0000000000008758e43 rtol=1e-14
+
+    # unsigned n must not wrap around in n - j
+    for TN in (UInt8, UInt16, UInt32, UInt64, UInt128)
+        for n in (0, 1, 2, 5, 7)
+            @test PolyLog.reli(TN(n), 0.9) == PolyLog.reli(n, 0.9)
+            @test PolyLog.li(TN(n), 0.9 + 0.1im) == PolyLog.li(n, 0.9 + 0.1im)
+        end
+    end
+    @test PolyLog.reli(UInt(5), 0.9) ≈ 0.92926719644600579 rtol=4*eps(Float64)
+    @test PolyLog.li(UInt(7), 0.9 + 0.1im) ≈ 0.90661689546433118 + 0.10154052131822019im rtol=4*eps(Float64)
+    @test PolyLog.reli(true, 0.5) == PolyLog.reli(1, 0.5)
 
     # test type stability
     for T in (Float16, Float32, Float64, BigFloat)

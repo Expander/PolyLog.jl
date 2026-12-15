@@ -24,6 +24,9 @@ _li6(z::ComplexF16) = oftype(z, _li6(ComplexF32(z)))
 _li6(z::ComplexF32) = oftype(z, _li6(ComplexF64(z)))
 
 function _li6(z::ComplexF64)::ComplexF64
+    isnan(z) && return oftype(z, NaN)
+    isinf(z) && return oftype(z, -Inf)
+
     if iszero(imag(z))
         if iszero(real(z))
             return z

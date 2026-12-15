@@ -111,6 +111,8 @@ _reli4(x::Float16) = oftype(x, _reli4(Float32(x)))
 _reli4(x::Float32) = oftype(x, _reli4(Float64(x)))
 
 function _reli4(x::Float64)::Float64
+    isinf(x) && return -Inf
+
     # transform to [-1,1]
     (x, rest, sgn) = if x < -1.0
         l = log(-x)^2
@@ -172,6 +174,9 @@ _li4(z::ComplexF16) = oftype(z, _li4(ComplexF32(z)))
 _li4(z::ComplexF32) = oftype(z, _li4(ComplexF64(z)))
 
 function _li4(z::ComplexF64)::ComplexF64
+    isnan(z) && return oftype(z, NaN)
+    isinf(z) && return oftype(z, -Inf)
+
     if iszero(imag(z))
         if real(z) <= 1.0
             Complex(reli4(real(z)), imag(z))
