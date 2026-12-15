@@ -177,15 +177,7 @@ signed_n(n::Unsigned) = n <= typemax(Int) ? Int(n) : BigInt(n)
 signed_n(n::Bool) = Int(n)
 
 # returns lim_{x -> ±Inf} Re[Li(n,x)]
-function reli_inf(n::Integer, x::Real)
-    if n == 0
-        -one(x)
-    elseif n < 0
-        zero(x)
-    else
-        oftype(x, -Inf)
-    end
-end
+reli_inf(n::Integer, x::Real) = n == 0 ? -one(x) : (n < 0 ? zero(x) : oftype(x, -Inf))
 
 # returns r.h.s. of inversion formula for complex z:
 #
