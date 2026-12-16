@@ -1,22 +1,44 @@
 # Cache of the exact ratios B(2j)/(2j)!, j = 1, 2, ..., where B(n) are
 # the Bernoulli numbers.  The ratios do not depend on the floating
 # point precision.  The cache is grown on demand.  Every access is
-# guarded by BERNOULLI_LOCK, because growing the vector may move its
+# guarded by a lock, because growing the vector may move its
 # elements in memory while another thread reads them.
 const BERNOULLI_RATIOS = Rational{BigInt}[]
 
-# ReentrantLock is thread-safe only since Julia 1.3
-const BERNOULLI_LOCK = VERSION >= v"1.3" ? ReentrantLock() : Threads.Mutex()
+@static if VERSION >= v"1.3"
+    # ReentrantLock is thread-safe since Julia 1.3
+    const BERNOULLI_LOCK = ReentrantLock()
+    bernoulli_lock() = BERNOULLI_LOCK
+else
+    # Threads.Mutex wraps a native (libuv) mutex, which must not be
+    # stored in the precompilation cache.  It is therefore created at
+    # load time in init_bernoulli_cache().
+    const BERNOULLI_LOCK = Ref{Threads.Mutex}()
+    bernoulli_lock() = BERNOULLI_LOCK[]
+end
+
+# initializes the lock and the cache when the module is loaded, see
+# __init__ in PolyLog.jl
+function init_bernoulli_cache()
+    @static if VERSION < v"1.3"
+        BERNOULLI_LOCK[] = Threads.Mutex()
+    end
+    # BigInts are backed by native memory as well: never take them
+    # over from the precompilation cache
+    empty!(BERNOULLI_RATIOS)
+    nothing
+end
 
 # returns B(2j)/(2j)! for j >= 1 as an exact rational number
 function bernoulli_ratio(j::Integer)::Rational{BigInt}
     j < 1 && throw(DomainError(j, "bernoulli_ratio requires j >= 1"))
-    lock(BERNOULLI_LOCK)
+    l = bernoulli_lock()
+    lock(l)
     try
         j > length(BERNOULLI_RATIOS) && extend_bernoulli_ratios!(BERNOULLI_RATIOS, max(j, 16))
         BERNOULLI_RATIOS[j]
     finally
-        unlock(BERNOULLI_LOCK)
+        unlock(l)
     end
 end
 

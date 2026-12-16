@@ -19,6 +19,8 @@ include("Missing.jl")
 include("Types.jl")
 include("Zeta.jl")
 
+__init__() = init_bernoulli_cache()
+
 export li0
 export li1
 export li2
