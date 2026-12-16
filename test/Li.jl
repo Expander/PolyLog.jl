@@ -168,6 +168,45 @@ end
         @test PolyLog.li(n, z) ≈ expected rtol=1e-13
     end
 
+    # n < 0 and z close to the negative real axis: the Taylor series
+    # suffers from cancellations
+    # (reference values from Taylor series in 4000-bit arithmetic)
+    for (n, x, expected) in (
+        ( -10, -0.495, -12.421819403095398),
+        ( -10, -2.02,   12.42747511909132),
+        ( -30, -0.495, -4.981076290919366e16),
+        ( -30, -2.02,   4.974367194027685e16))
+        @test PolyLog.reli(n, x) ≈ expected rtol=1e-14
+        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=1e-14
+    end
+    # condition number |Li(n-1,x)/Li(n,x)| ≈ 530
+    @test PolyLog.reli(-100, -0.5) ≈ 6.055831688762091e105 rtol=1e-13
+    @test PolyLog.li(-100, Complex(-0.5)) ≈ 6.055831688762091e105 rtol=1e-13
+    for (n, z, expected) in (
+        ( -30,  0.2im,       1.2932869905740687e21 - 2.9858021696300547e21im),
+        ( -50,  0.1 - 0.25im, 6.51354760662375e51 + 8.124848131767678e50im),
+        (-100,  0.2im,      -2.3800286890772222e122 + 1.1255539112582097e122im),
+        (-100, -0.3 + 0.1im, 1.2967095045329277e109 + 1.5592236336161946e108im))
+        @test PolyLog.li(n, z) ≈ expected rtol=1e-14
+    end
+    @test PolyLog.reli(-200, -0.04084238652674522) ≈ 9.183985146152863e243 rtol=1e-13
+
+    # n < 0 and |z| >> 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) avoids cancellations
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    for (n, z, expected) in (
+        (  -1, 1e100*cis(2.0), -4.161468365471423e-101 - 9.092974268256816e-101im),
+        (-200, 1e100*cis(2.0),  4.161468365471423e-101 + 9.092974268256816e-101im),
+        ( -50, 1e300*cis(-2.9), 9.709581651495904e-301 - 2.392493292139824e-301im))
+        @test PolyLog.li(n, z) ≈ expected rtol=1e-14
+    end
+    @test PolyLog.li(-200, 28.318965987247225 - 9.968469726978498im) ≈ -1.8249793781406372e267 - 3.4355814889299926e267im rtol=1e-12
+
+    # n < 0: overflow of Li(n,x) yields ±Inf instead of NaN or a truncated sum
+    @test PolyLog.reli(-300, -0.04084238652674522) == Inf
+    @test PolyLog.reli(-301, -0.04084238652674522) == -Inf
+    @test PolyLog.reli(-300, 1/30) == Inf
+    @test PolyLog.reli(-300, 30.0) == -Inf
+
     # large n and large |z|: l^n and 1/n! overflow/underflow separately
     @test PolyLog.li(179, 1e43 + 0im) ≈ 1.0000000000008758e43 - 8.5917506741602987e30im rtol=1e-14
     @test PolyLog.li(179, 1e43 + 1e30im) ≈ 1.0000000000008758e43 + 9.5917506741617961e30im rtol=1e-14

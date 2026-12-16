@@ -40,6 +40,8 @@ function _reli(n::Integer, x::Real)
     x == -one(x) && return neg_eta(n, typeof(x))
 
     if n < 0
+        x < zero(x) && use_series_pole(n, Complex(x)) &&
+            return real(li_series_pole(n, Complex(x)))
         # arXiv:2010.09860
         l2 = ln_sqr(x)
         if (2*pi)^2*x*x < l2
@@ -133,6 +135,7 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     end
 
     if n < 0
+        use_series_pole(n, z) && return li_series_pole(n, z)
         l2 = abs2(log(z))
         if 4*convert(T, pi)^2*abs2(z) < l2
             li_series_taylor(n, z)
@@ -356,6 +359,87 @@ function li_series_unity_neg_float(n::Integer, z::Complex{T})::Complex{T} where 
     end
 
     sum
+end
+
+# returns true if Li(n,z) for n < 0 should be calculated using
+# li_series_pole.  This is the case if the Taylor series and the
+# series around z = 1 suffer from cancellations: the terms of the
+# Taylor series sum up to approximately (-n)!/|ln(|z|)|^(1-n), while
+# |Li(n,z)| is approximately (-n)!/|ln(z)|^(1-n), so the Taylor series
+# loses approximately log10(E) digits with
+#
+# E = (1 + arg(z)^2/ln(|z|)^2)^((1-n)/2)
+#
+# For -n < 4 the loss of precision is small for all z.
+function use_series_pole(n::Integer, z::Complex{T})::Bool where T
+    m = -n
+    m < 4 && return false
+    L = log(abs(z))
+    iszero(L) && return true
+    (m + 1)/2*log1p((angle(z)/L)^2) > log(convert(T, 16))
+end
+
+# returns Li(n,z) for n < 0 from the sum over the poles of Li(n,z)
+# (Jonquière's formula), see e.g. arXiv:2010.09860:
+#
+# Li(n,z) = (-n)! sum(k=-Inf:Inf, (2 pi i k - ln(z))^(n-1))
+#
+# The terms with |k| < N are summed explicitly, the remaining terms
+# with the Euler-Maclaurin formula, where the Bernoulli numbers are
+# expressed as B(2j)/(2j)! = (-1)^(j+1) 2 zeta(2j)/(2 pi)^(2j).
+# All terms are scaled by P = (-n)!/(-ln(z))^(1-n), which is built up
+# incrementally as P = 2^e Ps to avoid an overflow of (-n)! and an
+# intermediate overflow or underflow of P.
+function li_series_pole(n::Integer, z::Complex{T})::Complex{T} where T
+    m = -n # m > 0
+    s = m + 1
+    l = clog(z)
+    w0 = -l
+
+    Ps = inv(w0)
+    e = 0
+    for k in 1:m
+        Ps *= T(k)/w0
+        a = max(abs(real(Ps)), abs(imag(Ps)))
+        (iszero(a) || !isfinite(a)) && return Ps
+        ea = exponent(a)
+        Ps = Complex(ldexp(real(Ps), -ea), ldexp(imag(Ps), -ea))
+        e += ea
+    end
+
+    twopi = 2*convert(T, pi)
+    tpi = Complex(zero(T), twopi)
+    # for |u| ~ 2 pi N the Euler-Maclaurin remainder is of order exp(-2 pi N)
+    N = max(8, ceil(Int, -log(eps(T))/twopi) + 2)
+
+    sum = one(Complex{T})
+    for k in 1:(N - 1)
+        sum += (w0/(k*tpi - l))^s + (w0/(-k*tpi - l))^s
+    end
+
+    # sum(k=N:Inf, g(k)) with g(t) = (w0/(c t - l))^s and c = ±2 pi i:
+    #   integral(N:Inf, g) + g(N)/2 - sum(j, B(2j)/(2j)! g^(2j-1)(N))
+    for c in (tpi, -tpi)
+        u = N*c - l
+        cu = c/u
+        rs = (w0/u)^s # g(N)
+        tail = u*rs/((s - 1)*c) + rs/2
+        # d = (s)_(2j-1) (c/u)^(2j-1) g(N)/(2 pi)^(2j), (s)_k: rising factorial
+        d = T(s)*cu*rs/twopi^2
+        for j in 1:max_n(Int)
+            term = 2*zeta(2*j, T)*d
+            old_tail = tail
+            tail += isodd(j) ? term : -term
+            tail == old_tail && break
+            d_next = d*T(s + 2*j - 1)*T(s + 2*j)*cu^2/twopi^2
+            abs(d_next) >= abs(d) && break # asymptotic series diverges
+            d = d_next
+        end
+        sum += tail
+    end
+
+    r = Ps*sum
+    Complex(ldexp(real(r), e), ldexp(imag(r), e))
 end
 
 # returns Li(n,x) using the Taylor series expansion of Li(n,x)
