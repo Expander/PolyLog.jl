@@ -8,7 +8,9 @@ Returns the real n-th order polylogarithm
 `Real` for all integers ``n``.
 
 The implementation for ``n < 0`` is an adaptation of
-[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)].
+[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)] and
+[[D.C. Wood, The Computation of Polylogarithms, Technical Report 15-92,
+University of Kent (1992)](https://www.cs.kent.ac.uk/pubs/1992/110/)].
 
 For ``n \\le 0`` the function has a pole at ``x = 1``, where `Inf` is
 returned.
@@ -89,7 +91,9 @@ Returns the complex n-th order polylogarithm
 `Complex` for all integers ``n``.
 
 The implementation for ``n < 0`` is an adaptation of
-[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)].
+[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)] and
+[[D.C. Wood, The Computation of Polylogarithms, Technical Report 15-92,
+University of Kent (1992)](https://www.cs.kent.ac.uk/pubs/1992/110/)].
 
 For ``n \\le 0`` the function has a pole at ``z = 1``, where `Inf` is
 returned.
@@ -379,13 +383,16 @@ function use_series_pole(n::Integer, z::Complex{T})::Bool where T
     (m + 1)/2*log1p((angle(z)/L)^2) > log(convert(T, 16))
 end
 
-# returns Li(n,z) for n < 0 from the sum over the poles of Li(n,z)
-# (Jonquière's formula), see e.g. arXiv:2010.09860:
+# returns Li(n,z) for n < 0 from the sum over the residues of the
+# contour integral representation of Li(n,z), see Eq. (13.1) in
+# [D.C. Wood, The Computation of Polylogarithms, Technical Report
+# 15-92, University of Kent, 1992]:
 #
 # Li(n,z) = (-n)! sum(k=-Inf:Inf, (2 pi i k - ln(z))^(n-1))
 #
-# The terms with |k| < N are summed explicitly, the remaining terms
-# with the Euler-Maclaurin formula, where the Bernoulli numbers are
+# As in Eq. (13.2) of Wood (1992), the terms with |k| < N are summed
+# explicitly, the remaining terms with the Euler-Maclaurin formula,
+# where the Bernoulli numbers are
 # expressed as B(2j)/(2j)! = (-1)^(j+1) 2 zeta(2j)/(2 pi)^(2j).
 # All terms are scaled by P = (-n)!/(-ln(z))^(1-n), which is built up
 # incrementally as P = 2^e Ps to avoid an overflow of (-n)! and an
