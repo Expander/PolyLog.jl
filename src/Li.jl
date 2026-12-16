@@ -377,7 +377,7 @@ function li_series_taylor(n::Integer, z::ComplexOrReal)
         else
             zn/p
         end
-        !isfinite(term) && break
+        !isfinite(term) && return sum + term
         old_sum = sum
         sum += term
         sum == old_sum && break
