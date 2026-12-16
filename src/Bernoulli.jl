@@ -32,13 +32,9 @@ end
 # returns B(2j)/(2j)! for j >= 1 as an exact rational number
 function bernoulli_ratio(j::Integer)::Rational{BigInt}
     j < 1 && throw(DomainError(j, "bernoulli_ratio requires j >= 1"))
-    l = bernoulli_lock()
-    lock(l)
-    try
+    lock(bernoulli_lock()) do
         j > length(BERNOULLI_RATIOS) && extend_bernoulli_ratios!(BERNOULLI_RATIOS, max(j, 16))
         BERNOULLI_RATIOS[j]
-    finally
-        unlock(l)
     end
 end
 
