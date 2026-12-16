@@ -8,7 +8,9 @@ Returns the real n-th order polylogarithm
 `Real` for all integers ``n``.
 
 The implementation for ``n < 0`` is an adaptation of
-[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)].
+[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)] and
+[[D.C. Wood, The Computation of Polylogarithms, Technical Report 15-92,
+University of Kent (1992)](https://www.cs.kent.ac.uk/pubs/1992/110/)].
 
 For ``n \\le 0`` the function has a pole at ``x = 1``, where `Inf` is
 returned.
@@ -40,6 +42,10 @@ function _reli(n::Integer, x::Real)
     x == -one(x) && return neg_eta(n, typeof(x))
 
     if n < 0
+        if x < zero(x)
+            l = Complex(log(-x), convert(typeof(x), pi))
+            use_series_pole(n, l) && return real(li_series_pole(n, l))
+        end
         # arXiv:2010.09860
         l2 = ln_sqr(x)
         if (2*pi)^2*x*x < l2
@@ -87,7 +93,9 @@ Returns the complex n-th order polylogarithm
 `Complex` for all integers ``n``.
 
 The implementation for ``n < 0`` is an adaptation of
-[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)].
+[[arxiv:2010.09860](https://arxiv.org/abs/2010.09860)] and
+[[D.C. Wood, The Computation of Polylogarithms, Technical Report 15-92,
+University of Kent (1992)](https://www.cs.kent.ac.uk/pubs/1992/110/)].
 
 For ``n \\le 0`` the function has a pole at ``z = 1``, where `Inf` is
 returned.
@@ -133,7 +141,9 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     end
 
     if n < 0
-        l2 = abs2(log(z))
+        l = clog(z)
+        use_series_pole(n, l) && return li_series_pole(n, l)
+        l2 = abs2(l)
         if 4*convert(T, pi)^2*abs2(z) < l2
             li_series_taylor(n, z)
         elseif l2 < (512/1000*2*convert(T, pi))^2
@@ -357,6 +367,132 @@ function li_series_unity_neg_float(n::Integer, z::Complex{T})::Complex{T} where 
 
     sum
 end
+
+# returns true if Li(n,z) for n < 0 should be calculated using
+# li_series_pole, given l = ln(z).  This is the case if the Taylor
+# series and the series around z = 1 suffer from cancellations: the
+# terms of the Taylor series sum up to approximately
+# (-n)!/|ln(|z|)|^(1-n), while |Li(n,z)| is approximately
+# (-n)!/|ln(z)|^(1-n), so the Taylor series loses approximately
+# log10(E) digits with
+#
+# E = (1 + arg(z)^2/ln(|z|)^2)^((1-n)/2)
+#
+# For -n < 4 the loss of precision is small for all z.
+function use_series_pole(n::Integer, l::Complex{T})::Bool where T
+    m = -n
+    m < 4 && return false
+    L = real(l)
+    iszero(L) && return true
+    (m + 1)/2*log1p((imag(l)/L)^2) > log(convert(T, 16))
+end
+
+# returns Li(n,z) for n < 0, given l = ln(z), from the sum over the
+# residues of the contour integral representation of Li(n,z), see
+# Eq. (13.1) in [D.C. Wood, The Computation of Polylogarithms,
+# Technical Report 15-92, University of Kent, 1992]:
+#
+# Li(n,z) = (-n)! sum(k=-Inf:Inf, (2 pi i k - ln(z))^(n-1))
+#         = P [1 + S(v) + S(-v)]
+#
+# with P = (-n)!/(-ln(z))^(1-n), v = 2 pi i/(-ln(z)) and
+# S(v) = sum(k=1:Inf, (1 + k v)^(n-1)), see pole_side_sum.
+function li_series_pole(n::Integer, l::Complex{T})::Complex{T} where T
+    m = -n # m > 0
+    winv = inv(-l)
+    (Ps, e) = pole_prefactor(m, winv)
+    v = Complex(zero(T), 2*convert(T, pi))*winv
+    sum = 1 + pole_side_sum(v, m + 1) + pole_side_sum(-v, m + 1)
+    ldexp_complex(Ps*sum, e)
+end
+
+# returns S(v) = sum(k=1:Inf, (1 + k v)^(-s)) for s > 1, where
+# |1 + k v| increases with k.  The terms with k < N are summed
+# explicitly until the remainder is negligible compared to 1.
+# Otherwise the terms with k >= N are summed with the Euler-Maclaurin
+# formula, see Eq. (13.2) in Wood (1992), where the Bernoulli numbers
+# are expressed as B(2j)/(2j)! = (-1)^(j+1) 2 zeta(2j)/(2 pi)^(2j):
+#
+# sum(k=N:Inf, g(k)) = integral(N:Inf, g) + g(N)/2
+#                      - sum(j=1:Inf, B(2j)/(2j)! g^(2j-1)(N))
+#
+# with g(t) = (1 + t v)^(-s), g^(r)(t) = (-1)^r (s)_r v^r g(t)/(1 + t v)^r
+# and (s)_r the rising factorial.  For |v| <~ 1 the Euler-Maclaurin
+# remainder is of order exp(-2 pi N).
+function pole_side_sum(v::Complex{T}, s::Integer) where T
+    twopi = 2*convert(T, pi)
+    tol2 = (eps(T)/8)^2
+    N = ceil(Int, -log(eps(T))/twopi) + 1
+    # remainder estimate sum(j>k, |g(j)|) <~ |g(k)| (k + 1/|v|)/(s - 1),
+    # using |g(t)| ~ (|v| (t + 1/|v|))^(-s)
+    c0 = inv(abs(v))
+
+    sum = zero(Complex{T})
+    for k in 1:(N - 1)
+        t = fast_inv(1 + k*v)^s
+        sum += t
+        abs2(t)*((k + c0)/(s - 1))^2 < tol2 && return sum
+    end
+
+    u = 1 + N*v
+    uinv = fast_inv(u)
+    g = uinv^s
+    vu = v*uinv
+    vu2 = vu*vu/(twopi*twopi)
+    tail = u*g/((s - 1)*v) + g/2
+    d = T(s)*vu*g/(twopi*twopi) # (s)_(2j-1) (v/u)^(2j-1) g/(2 pi)^(2j)
+    twopi2j = one(T) # (2 pi)^(2j)
+    for j in 1:max_n(Int)
+        # zeta(2j) is tabulated for simple floats, otherwise it is
+        # obtained from 2 zeta(2j) = |B(2j)|/(2j)! (2 pi)^(2j), using
+        # the cached exact ratios B(2j)/(2j)!
+        z2 = if issimplefloat(T)
+            2*zeta(2*j, T)
+        else
+            twopi2j *= twopi*twopi
+            r = abs(bernoulli_ratio(j))
+            T(numerator(r))/T(denominator(r))*twopi2j
+        end
+        term = z2*d
+        tail += isodd(j) ? term : -term
+        abs2(term) < tol2 && break
+        d_next = d*T(s + 2*j - 1)*T(s + 2*j)*vu2
+        abs2(d_next) >= abs2(d) && break # asymptotic series diverges
+        d = d_next
+    end
+
+    sum + tail
+end
+
+# returns 1/w, faster than inv(w), which avoids intermediate
+# overflow and underflow also when |w|^2 is not representable
+function fast_inv(w::Complex{T}) where T
+    d = abs2(w)
+    isfinite(d) && d >= floatmin(T) ? conj(w)*inv(d) : inv(w)
+end
+
+# returns (Ps, e) with 2^e Ps = m!/w0^(m+1), given winv = 1/w0, avoiding
+# an overflow of m! and an intermediate overflow or underflow
+function pole_prefactor(m::Integer, winv::Complex{T}) where T
+    Ps = fac(m, T)*winv^(m + 1)
+    a = max(abs(real(Ps)), abs(imag(Ps)))
+    isfinite(a) && a >= floatmin(T) && return (Ps, 0)
+
+    Ps = winv
+    e = 0
+    for k in 1:m
+        Ps *= T(k)*winv
+        a = max(abs(real(Ps)), abs(imag(Ps)))
+        (iszero(a) || !isfinite(a)) && return (Ps, 0)
+        ea = exponent(a)
+        Ps = ldexp_complex(Ps, -ea)
+        e += ea
+    end
+    (Ps, e)
+end
+
+ldexp_complex(z::Complex, e::Integer) =
+    iszero(e) ? z : Complex(ldexp(real(z), e), ldexp(imag(z), e))
 
 # returns Li(n,x) using the Taylor series expansion of Li(n,x)
 # for |x| < 1:

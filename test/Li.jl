@@ -168,6 +168,81 @@ end
         @test PolyLog.li(n, z) ≈ expected rtol=1e-13
     end
 
+    # n < 0: the tolerances are 8 eps max(1, c), where
+    # c = |Li(n-1,z)/Li(n,z)| is the condition number of Li(n,z),
+    # rounded up, so that tiny differences in the rounding of
+    # elementary functions (e.g. between Julia versions) do not lead to
+    # test failures
+    rtol_cond(c) = 8*eps(Float64)*max(1, c)
+
+    # n < 0 and z close to the negative real axis: the Taylor series
+    # suffers from cancellations
+    # (reference values from Taylor series in 4000-bit arithmetic)
+    for (n, x, expected, c) in (
+        ( -10, -0.495              , -12.421819403095398    ,   5),
+        ( -10, -2.02               ,  12.42747511909132     ,   5),
+        ( -30, -0.495              ,  -4.981076290919366e16 ,  14),
+        ( -30, -2.02               ,   4.974367194027685e16 ,  14),
+        (-100, -0.5                ,   6.055831688762091e105, 532),
+        (-200, -0.04084238652674522,   9.183985146152863e243,  82))
+        @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
+        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=rtol_cond(c)
+    end
+    for (n, z, expected, c) in (
+        ( -30,  0.2im       ,  1.2932869905740687e21  - 2.9858021696300547e21im , 14),
+        ( -50,  0.1 - 0.25im,  6.51354760662375e51    + 8.124848131767678e50im  , 29),
+        (-100,  0.2im       , -2.3800286890772222e122 + 1.1255539112582097e122im, 45),
+        (-100, -0.3 + 0.1im ,  1.2967095045329277e109 + 1.5592236336161946e108im, 34))
+        @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
+    end
+
+    # n < 0 and |z| >> 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) avoids cancellations
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    for (n, z, expected, c) in (
+        (  -1, 1e100*cis( 2.0), -4.161468365471423e-101 - 9.092974268256816e-101im, 1),
+        (-200, 1e100*cis( 2.0),  4.161468365471423e-101 + 9.092974268256816e-101im, 1),
+        ( -50, 1e300*cis(-2.9),  9.709581651495904e-301 - 2.392493292139824e-301im, 1))
+        @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
+    end
+    # n < 0 and -n > 170 close to the positive real axis: the series
+    # around z = 1, where n! overflows and the prefactor
+    # n!/(-ln(z))^(1-n) is built up incrementally
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    for (n, x, expected, c) in (
+        (-200, 20.0 , -1.317607344099857e279,  68),
+        (-180,  0.25,  4.237734659767532e303, 131))
+        @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
+        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=rtol_cond(c)
+    end
+    @test PolyLog.li(-200, 20.0 + 1.0im) ≈ 1.1528231223120243e279 - 2.4412716075627007e278im rtol=rtol_cond(68)
+    @test PolyLog.reli(-300, 0.5) == Inf # the prefactor overflows
+
+    # Taylor series at 1/z with ~100 terms: the rounding errors of
+    # z^k accumulate, condition number c = 58.8, rounded up
+    @test PolyLog.li(-200, 28.318965987247225 - 9.968469726978498im) ≈
+        -1.8249793781406372e267 - 3.4355814889299926e267im rtol=4*rtol_cond(59)
+
+    # n < 0, BigFloat: sum over the poles with the Euler-Maclaurin
+    # coefficients from the cached Bernoulli numbers
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    setprecision(BigFloat, 256) do
+        z = big(3)/10 + big(4)/10*im
+        @test PolyLog.li(-10, z) ≈ Complex(
+            BigFloat("-508390.921725460587260449166176229749250601673143395968884297500635024630767796520725303"),
+            BigFloat("-516320.285591607125669528960894014393918651383512836350968944052567958417931107836950849")) rtol=64*eps(BigFloat)
+        z = big(9)/10*im
+        @test PolyLog.li(-4, z) ≈ Complex(
+            BigFloat("0.816797726626755092971682741742808057306366375723593763724435150733574672594173517764784653"),
+            BigFloat("2.334220386881218508847269513625009490804012542758947956342330765385522929209976197696704662")) rtol=64*eps(BigFloat)
+        @test PolyLog.reli(-10, -big(1)/2) ≈ BigFloat("-12.9867398262459990855052583447645176040237768632830361225422953818015546410608139003200731595793") rtol=64*eps(BigFloat)
+    end
+
+    # n < 0: overflow of Li(n,x) yields ±Inf instead of NaN or a truncated sum
+    @test PolyLog.reli(-300, -0.04084238652674522) == Inf
+    @test PolyLog.reli(-301, -0.04084238652674522) == -Inf
+    @test PolyLog.reli(-300, 1/30) == Inf
+    @test PolyLog.reli(-300, 30.0) == -Inf
+
     # large n and large |z|: l^n and 1/n! overflow/underflow separately
     @test PolyLog.li(179, 1e43 + 0im) ≈ 1.0000000000008758e43 - 8.5917506741602987e30im rtol=1e-14
     @test PolyLog.li(179, 1e43 + 1e30im) ≈ 1.0000000000008758e43 + 9.5917506741617961e30im rtol=1e-14

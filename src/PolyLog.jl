@@ -1,5 +1,6 @@
 module PolyLog
 
+include("Bernoulli.jl")
 include("Constants.jl")
 include("Digamma.jl")
 include("Eta.jl")
@@ -17,6 +18,8 @@ include("Log.jl")
 include("Missing.jl")
 include("Types.jl")
 include("Zeta.jl")
+
+__init__() = init_bernoulli_cache()
 
 export li0
 export li1
