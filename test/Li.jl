@@ -201,6 +201,21 @@ end
     end
     @test PolyLog.li(-200, 28.318965987247225 - 9.968469726978498im) ≈ -1.8249793781406372e267 - 3.4355814889299926e267im rtol=1e-12
 
+    # n < 0, BigFloat: sum over the poles with the Euler-Maclaurin
+    # coefficients from the cached Bernoulli numbers
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    setprecision(BigFloat, 256) do
+        z = big(3)/10 + big(4)/10*im
+        @test PolyLog.li(-10, z) ≈ Complex(
+            BigFloat("-508390.921725460587260449166176229749250601673143395968884297500635024630767796520725303"),
+            BigFloat("-516320.285591607125669528960894014393918651383512836350968944052567958417931107836950849")) rtol=64*eps(BigFloat)
+        z = big(9)/10*im
+        @test PolyLog.li(-4, z) ≈ Complex(
+            BigFloat("0.816797726626755092971682741742808057306366375723593763724435150733574672594173517764784653"),
+            BigFloat("2.334220386881218508847269513625009490804012542758947956342330765385522929209976197696704662")) rtol=64*eps(BigFloat)
+        @test PolyLog.reli(-10, -big(1)/2) ≈ BigFloat("-12.9867398262459990855052583447645176040237768632830361225422953818015546410608139003200731595793") rtol=64*eps(BigFloat)
+    end
+
     # n < 0: overflow of Li(n,x) yields ±Inf instead of NaN or a truncated sum
     @test PolyLog.reli(-300, -0.04084238652674522) == Inf
     @test PolyLog.reli(-301, -0.04084238652674522) == -Inf

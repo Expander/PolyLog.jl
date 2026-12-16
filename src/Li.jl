@@ -441,8 +441,19 @@ function pole_side_sum(v::Complex{T}, s::Integer) where T
     vu2 = vu*vu/(twopi*twopi)
     tail = u*g/((s - 1)*v) + g/2
     d = T(s)*vu*g/(twopi*twopi) # (s)_(2j-1) (v/u)^(2j-1) g/(2 pi)^(2j)
+    twopi2j = one(T) # (2 pi)^(2j)
     for j in 1:max_n(Int)
-        term = 2*zeta(2*j, T)*d
+        # zeta(2j) is tabulated for simple floats, otherwise it is
+        # obtained from 2 zeta(2j) = |B(2j)|/(2j)! (2 pi)^(2j), using
+        # the cached exact ratios B(2j)/(2j)!
+        z2 = if issimplefloat(T)
+            2*zeta(2*j, T)
+        else
+            twopi2j *= twopi*twopi
+            r = abs(bernoulli_ratio(j))
+            T(numerator(r))/T(denominator(r))*twopi2j
+        end
+        term = z2*d
         tail += isodd(j) ? term : -term
         abs2(term) < tol2 && break
         d_next = d*T(s + 2*j - 1)*T(s + 2*j)*vu2

@@ -1,5 +1,6 @@
 module PolyLog
 
+include("Bernoulli.jl")
 include("Constants.jl")
 include("Digamma.jl")
 include("Eta.jl")

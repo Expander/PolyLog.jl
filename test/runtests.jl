@@ -4,6 +4,7 @@ import PolyLog
 include("TestPrecision.jl")
 include("DataReader.jl")
 include("DataTester.jl")
+include("Bernoulli.jl")
 include("Digamma.jl")
 include("Dual.jl")
 include("Eta.jl")
