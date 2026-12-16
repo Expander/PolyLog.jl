@@ -168,38 +168,46 @@ end
         @test PolyLog.li(n, z) ≈ expected rtol=1e-13
     end
 
+    # n < 0: the tolerances are 8 eps max(1, c), where
+    # c = |Li(n-1,z)/Li(n,z)| is the condition number of Li(n,z),
+    # rounded up, so that tiny differences in the rounding of
+    # elementary functions (e.g. between Julia versions) do not lead to
+    # test failures
+    rtol_cond(c) = 8*eps(Float64)*max(1, c)
+
     # n < 0 and z close to the negative real axis: the Taylor series
     # suffers from cancellations
     # (reference values from Taylor series in 4000-bit arithmetic)
-    for (n, x, expected) in (
-        ( -10, -0.495, -12.421819403095398),
-        ( -10, -2.02,   12.42747511909132),
-        ( -30, -0.495, -4.981076290919366e16),
-        ( -30, -2.02,   4.974367194027685e16))
-        @test PolyLog.reli(n, x) ≈ expected rtol=1e-14
-        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=1e-14
+    for (n, x, expected, c) in (
+        ( -10, -0.495              , -12.421819403095398    ,   5),
+        ( -10, -2.02               ,  12.42747511909132     ,   5),
+        ( -30, -0.495              ,  -4.981076290919366e16 ,  14),
+        ( -30, -2.02               ,   4.974367194027685e16 ,  14),
+        (-100, -0.5                ,   6.055831688762091e105, 532),
+        (-200, -0.04084238652674522,   9.183985146152863e243,  82))
+        @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
+        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=rtol_cond(c)
     end
-    # condition number |Li(n-1,x)/Li(n,x)| ≈ 530
-    @test PolyLog.reli(-100, -0.5) ≈ 6.055831688762091e105 rtol=1e-13
-    @test PolyLog.li(-100, Complex(-0.5)) ≈ 6.055831688762091e105 rtol=1e-13
-    for (n, z, expected) in (
-        ( -30,  0.2im,       1.2932869905740687e21 - 2.9858021696300547e21im),
-        ( -50,  0.1 - 0.25im, 6.51354760662375e51 + 8.124848131767678e50im),
-        (-100,  0.2im,      -2.3800286890772222e122 + 1.1255539112582097e122im),
-        (-100, -0.3 + 0.1im, 1.2967095045329277e109 + 1.5592236336161946e108im))
-        @test PolyLog.li(n, z) ≈ expected rtol=1e-14
+    for (n, z, expected, c) in (
+        ( -30,  0.2im       ,  1.2932869905740687e21  - 2.9858021696300547e21im , 14),
+        ( -50,  0.1 - 0.25im,  6.51354760662375e51    + 8.124848131767678e50im  , 29),
+        (-100,  0.2im       , -2.3800286890772222e122 + 1.1255539112582097e122im, 45),
+        (-100, -0.3 + 0.1im ,  1.2967095045329277e109 + 1.5592236336161946e108im, 34))
+        @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
     end
-    @test PolyLog.reli(-200, -0.04084238652674522) ≈ 9.183985146152863e243 rtol=1e-13
 
     # n < 0 and |z| >> 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) avoids cancellations
     # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
-    for (n, z, expected) in (
-        (  -1, 1e100*cis(2.0), -4.161468365471423e-101 - 9.092974268256816e-101im),
-        (-200, 1e100*cis(2.0),  4.161468365471423e-101 + 9.092974268256816e-101im),
-        ( -50, 1e300*cis(-2.9), 9.709581651495904e-301 - 2.392493292139824e-301im))
-        @test PolyLog.li(n, z) ≈ expected rtol=1e-14
+    for (n, z, expected, c) in (
+        (  -1, 1e100*cis( 2.0), -4.161468365471423e-101 - 9.092974268256816e-101im, 1),
+        (-200, 1e100*cis( 2.0),  4.161468365471423e-101 + 9.092974268256816e-101im, 1),
+        ( -50, 1e300*cis(-2.9),  9.709581651495904e-301 - 2.392493292139824e-301im, 1))
+        @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
     end
-    @test PolyLog.li(-200, 28.318965987247225 - 9.968469726978498im) ≈ -1.8249793781406372e267 - 3.4355814889299926e267im rtol=1e-12
+    # Taylor series at 1/z with ~100 terms: the rounding errors of
+    # z^k accumulate, condition number c = 58.8, rounded up
+    @test PolyLog.li(-200, 28.318965987247225 - 9.968469726978498im) ≈
+        -1.8249793781406372e267 - 3.4355814889299926e267im rtol=4*rtol_cond(59)
 
     # n < 0, BigFloat: sum over the poles with the Euler-Maclaurin
     # coefficients from the cached Bernoulli numbers
