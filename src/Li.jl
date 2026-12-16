@@ -139,8 +139,9 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         elseif l2 < (512/1000*2*convert(T, pi))^2
             li_series_unity_neg(n, z)
         else
-            sqrtz = sqrt(z)
-            exp2(n - 1)*(li(n, sqrtz) + li(n, -sqrtz))
+            # |z| > 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly
+            # for n < 0
+            oddsgn(n, T)*_li(n, inv(z))
         end
     elseif n == 0
         li0(z)
