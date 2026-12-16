@@ -204,6 +204,19 @@ end
         ( -50, 1e300*cis(-2.9),  9.709581651495904e-301 - 2.392493292139824e-301im, 1))
         @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
     end
+    # n < 0 and -n > 170 close to the positive real axis: the series
+    # around z = 1, where n! overflows and the prefactor
+    # n!/(-ln(z))^(1-n) is built up incrementally
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    for (n, x, expected, c) in (
+        (-200, 20.0 , -1.317607344099857e279,  68),
+        (-180,  0.25,  4.237734659767532e303, 131))
+        @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
+        @test PolyLog.li(n, Complex(x)) ≈ expected rtol=rtol_cond(c)
+    end
+    @test PolyLog.li(-200, 20.0 + 1.0im) ≈ 1.1528231223120243e279 - 2.4412716075627007e278im rtol=rtol_cond(68)
+    @test PolyLog.reli(-300, 0.5) == Inf # the prefactor overflows
+
     # Taylor series at 1/z with ~100 terms: the rounding errors of
     # z^k accumulate, condition number c = 58.8, rounded up
     @test PolyLog.li(-200, 28.318965987247225 - 9.968469726978498im) ≈
