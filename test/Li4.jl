@@ -3,13 +3,13 @@
     real_data = filter_real(cmpl_data)
 
     test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
-    test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 1e-14, 1e-14)
+    test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 0, 4*eps(Float64))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
-    test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 1e-6, 1e-6)
+    test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 0, 2*eps(Float32))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF16, cmpl_data), 1e-2, 1e-2)
-    test_function_on_data(PolyLog.reli4, map(Float16   , real_data), 1e-2, 1e-2)
+    test_function_on_data(PolyLog.reli4, map(Float16   , real_data), 0, 2*eps(Float16))
 
     # types other than Float16, Float32, Float64 call li(4, z) and reli(4, x);
     # only every 100th complex point, because li(4, z) is slow for BigFloat
