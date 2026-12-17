@@ -273,8 +273,6 @@ end
 # Li(n,z) = gamma(1-n) (-ln(z))^(n-1)
 #           + sum(k=0:Inf, zeta(n-k) ln(z)^k/k!)
 function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
-    issimplefloat(T) && return li_series_unity_neg_float(n, z)
-
     l = clog(z)
     l2 = l*l
     sum = fac(-n, T)*(-l)^(n - 1)
@@ -306,14 +304,14 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
     sum
 end
 
-# Same as li_series_unity_neg, but for Float16, Float32 and Float64,
+# Method of li_series_unity_neg for Float16, Float32 and Float64,
 # where n! and zeta(n - k) overflow for large |n| although Li(n,z)
 # is finite.  The prefactor gamma(1-n) (-ln(z))^(n-1) and the series
 # coefficients are therefore built up incrementally.  The series
 # coefficients are expressed via the functional equation
 #
 # zeta(-s) = 2 (-1)^((s+1)/2) s!/(2pi)^(s+1) zeta(s+1)   (s odd)
-function li_series_unity_neg_float(n::Integer, z::Complex{T})::Complex{T} where T
+function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:SimpleFloat}
     m = -n # m > 0
     l = clog(z)
     l2 = l*l
