@@ -3,13 +3,13 @@
     real_data = filter_real(cmpl_data)
 
     test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
-    test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 1e-14, 1e-14)
+    test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 0, 4*eps(Float64))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
-    test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 1e-6, 1e-6)
+    test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 0, 2*eps(Float32))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF16, cmpl_data), 1e-2, 1e-2)
-    test_function_on_data(PolyLog.reli4, map(Float16   , real_data), 1e-2, 1e-2)
+    test_function_on_data(PolyLog.reli4, map(Float16   , real_data), 0, 2*eps(Float16))
 
     # types other than Float16, Float32, Float64 call li(4, z) and reli(4, x);
     # only every 100th complex point, because li(4, z) is slow for BigFloat
@@ -58,6 +58,25 @@
     @test PolyLog.li4(ComplexF16(1.0 + 0.0im)) ≈ zeta4
     @test PolyLog.li4(1//1 + 0//1im) ≈ zeta4
     @test PolyLog.li4(1 + 0im) ≈ zeta4
+
+    # reli4 for x in [0.4, 0.8] and for 1/x in this interval,
+    # where the old approximation had errors of up to ~180 ulp
+    for (x, ref) in ((0.4 , 0.41091056478308663),
+                     (0.45, 0.46397949403631344),
+                     (0.5 , 0.5174790616738993 ),
+                     (0.55, 0.5714290903099397 ),
+                     (0.6 , 0.6258516695036639 ),
+                     (0.65, 0.6807716391220862 ),
+                     (0.7 , 0.7362172409491383 ),
+                     (0.75, 0.7922210279728278 ),
+                     (0.79, 0.837451378894505  ),
+                     (1.3 , 1.463760652743563  ),
+                     (1.6 , 1.8727369470312871 ),
+                     (2.0 , 2.4278628067547032 ),
+                     (2.4 , 2.972368682801035  ))
+        @test PolyLog.reli4(x) ≈ ref rtol=2*eps(Float64)
+        @test real(PolyLog.li4(x)) ≈ ref rtol=2*eps(Float64)
+    end
 
     # test value that causes overflow if squared
     @test PolyLog.li4(1e300 + 1im) ≈ -9.4863817894708364e9 + 1.725875455850714e8im rtol=eps(Float64)
