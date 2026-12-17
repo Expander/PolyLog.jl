@@ -44,8 +44,9 @@ function reli2_approx(x::Float64)::Float64
 end
 
 
-# approximation of Re[Li2(x)] for x in [0, 1/2]
-function reli2_approx(x::BigFloat)::BigFloat
+# approximation of Re[Li2(x)] for x in [0, 1/2] for other floating
+# point types, e.g. BigFloat
+function reli2_approx(x::T)::T where T
     sum = x
     xn = x*x
 
@@ -134,7 +135,7 @@ end
 # in terms of u = -log(1-z)
 function li2_approx_unity(u::Complex{T})::Complex{T} where T
     u2 = u*u
-    c0 = inv(4*big(pi)^2)
+    c0 = inv(4*convert(T, pi)^2)
     p = u2*c0^2
     sum = one(T)/72
 
@@ -276,7 +277,7 @@ function _li2(z::Complex{T})::Complex{T} where {T<:Union{Float32, Float64}}
     end
 end
 
-# overload for generic complex types
+# overload for other complex types, e.g. Complex{BigFloat}
 function _li2(z::Complex{T})::Complex{T} where T
     isnan(z) && return oftype(z, NaN)
     isinf(z) && return oftype(z, -Inf)
@@ -284,28 +285,28 @@ function _li2(z::Complex{T})::Complex{T} where T
     rz, iz = reim(z)
 
     if iszero(iz)
-        if rz <= one(BigFloat)
+        if rz <= one(T)
             Complex(reli2(rz), iz)
         else # Re(z) > 1
-            Complex(reli2(rz), -convert(BigFloat, pi)*log(rz))
+            Complex(reli2(rz), -convert(T, pi)*log(rz))
         end
     else
         nz = abs2(z)
 
-        if nz < eps(BigFloat)
-            z*(one(BigFloat) + one(BigFloat)/4*z)
+        if nz < eps(T)
+            z*(one(T) + one(T)/4*z)
         else
-            if rz <= one(BigFloat)/2
-                if nz > one(BigFloat)
-                    -li2_approx(inv(z)) - one(BigFloat)/2*clog(-z)^2 - zeta2(BigFloat)
+            if rz <= one(T)/2
+                if nz > one(T)
+                    -li2_approx(inv(z)) - one(T)/2*clog(-z)^2 - zeta2(T)
                 else # |z|^2 <= 1
                     li2_approx(z)
                 end
             else # Re(z) > 1/2
                 if nz/2 <= rz # avoids overflow of 2*rz
-                    -li2_approx(one(BigFloat) - z) - clog(z)*clog1p(-z) + zeta2(BigFloat)
+                    -li2_approx(one(T) - z) - clog(z)*clog1p(-z) + zeta2(T)
                 else # |z|^2 > 2*Re(z)
-                    -li2_approx(inv(z)) - one(BigFloat)/2*clog(-z)^2 - zeta2(BigFloat)
+                    -li2_approx(inv(z)) - one(T)/2*clog(-z)^2 - zeta2(T)
                 end
             end
         end
