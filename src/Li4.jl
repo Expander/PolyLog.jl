@@ -94,6 +94,10 @@ Returns the real 4th order polylogarithm
 ``\\Re[\\operatorname{Li}_4(x)]`` of a real number ``x`` of type
 `Real`.
 
+For ``x`` of a type other than `Float16`, `Float32` or `Float64`,
+e.g. `BigFloat`, the general function [`reli`](@ref) is called as
+`reli(4, x)`.
+
 Author: Alexander Voigt
 
 License: MIT
@@ -109,6 +113,9 @@ reli4(x::Real) = _reli4(float(x))
 _reli4(x::Float16) = oftype(x, _reli4(Float32(x)))
 
 _reli4(x::Float32) = oftype(x, _reli4(Float64(x)))
+
+# other floating point types, e.g. BigFloat
+_reli4(x::Real) = reli(4, x)
 
 function _reli4(x::Float64)::Float64
     isinf(x) && return -Inf
@@ -153,6 +160,10 @@ interested only in the real part of the 4th order polylogarithm,
 ``\\Re[\\operatorname{Li}_4(z)]``, refer to the function
 [`reli4`](@ref), which may be a faster alternative.
 
+For ``z`` of a complex type other than `ComplexF16`, `ComplexF32` or
+`ComplexF64`, e.g. `Complex{BigFloat}`, the general function
+[`li`](@ref) is called as `li(4, z)`.
+
 See also [`reli4`](@ref).
 
 Author: Alexander Voigt
@@ -172,6 +183,9 @@ li4(z::Real) = li4(Complex(z))
 _li4(z::ComplexF16) = oftype(z, _li4(ComplexF32(z)))
 
 _li4(z::ComplexF32) = oftype(z, _li4(ComplexF64(z)))
+
+# other floating point types, e.g. BigFloat
+_li4(z::Complex) = li(4, z)
 
 function _li4(z::ComplexF64)::ComplexF64
     isnan(z) && return oftype(z, NaN)

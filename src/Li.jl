@@ -65,7 +65,7 @@ function _reli(n::Integer, x::Real)
         reli3(x)
     elseif issimplefloat(x) && n == 4
         reli4(x)
-    else # n > 4
+    else # n > 4, or n = 3, 4 for types other than Float16, Float32, Float64
         # transform x to [-1,1]
         (x, rest, sgn) = if x < -one(x)
             (inv(x), reli_rem(n, x), oddsgn(n, typeof(x)))

@@ -57,6 +57,9 @@ real number ``x`` of type `Real`.
 For ``x`` of type `Float16`, `Float32` or `Float64` the implementation
 is an adaptation of
 [[arXiv:2308.11619](https://arxiv.org/abs/2308.11619)].
+For ``x`` of a type other than `Float16`, `Float32` or `Float64`,
+e.g. `BigFloat`, the general function [`reli`](@ref) is called as
+`reli(3, x)`.
 
 Author: Alexander Voigt
 
@@ -73,6 +76,9 @@ reli3(x::Real) = _reli3(float(x))
 _reli3(x::Float16) = oftype(x, _reli3(Float32(x)))
 
 _reli3(x::Float32) = oftype(x, _reli3(Float64(x)))
+
+# other floating point types, e.g. BigFloat
+_reli3(x::Real) = reli(3, x)
 
 function _reli3(x::Float64)::Float64
     isinf(x) && return -Inf
@@ -116,6 +122,10 @@ interested only in the real part of the trilogarithm,
 ``\\Re[\\operatorname{Li}_3(z)]``, refer to the function
 [`reli3`](@ref), which may be a faster alternative.
 
+For ``z`` of a complex type other than `ComplexF16`, `ComplexF32` or
+`ComplexF64`, e.g. `Complex{BigFloat}`, the general function
+[`li`](@ref) is called as `li(3, z)`.
+
 See also [`reli3`](@ref).
 
 Author: Alexander Voigt
@@ -135,6 +145,9 @@ li3(z::Real) = li3(Complex(z))
 _li3(z::ComplexF16) = oftype(z, _li3(ComplexF32(z)))
 
 _li3(z::ComplexF32) = oftype(z, _li3(ComplexF64(z)))
+
+# other floating point types, e.g. BigFloat
+_li3(z::Complex) = li(3, z)
 
 function _li3(z::ComplexF64)::ComplexF64
     isnan(z) && return oftype(z, NaN)

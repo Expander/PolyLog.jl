@@ -11,8 +11,18 @@
     test_function_on_data(PolyLog.li3  , filter_ComplexF16(map(ComplexF16, cmpl_data)), 1e-2, 1e-2)
     test_function_on_data(PolyLog.reli3, map(Float16, real_data), 1e-2, 1e-2)
 
+    # types other than Float16, Float32, Float64 call li(3, z) and reli(3, x);
+    # only every 100th complex point, because li(3, z) is slow for BigFloat
+    setprecision(BigFloat, MAX_BINARY_DIGITS) do
+        test_function_on_data(PolyLog.li3, cmpl_data[1:100:end, :], 32*eps(BigFloat), 32*eps(BigFloat))
+        test_function_on_data(PolyLog.reli3, real_data, 16*eps(BigFloat), 16*eps(BigFloat))
+        @test typeof(PolyLog.li3(BigFloat(0.5))) == Complex{BigFloat}
+        @test typeof(PolyLog.li3(Complex{BigFloat}(0.5, 0.5))) == Complex{BigFloat}
+        @test typeof(PolyLog.reli3(BigFloat(0.5))) == BigFloat
+    end
+
     # test signbit for 0.0 and -0.0 arguments
-    for T in (Float16, Float32, Float64)
+    for T in (Float16, Float32, Float64, BigFloat)
         @test  signbit(PolyLog.reli3(T(-0.0)))
         @test !signbit(PolyLog.reli3(T( 0.0)))
         @test  signbit(real(PolyLog.li3(T(-0.0))))

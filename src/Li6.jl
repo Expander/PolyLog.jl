@@ -5,6 +5,10 @@ Returns the complex 6th order polylogarithm
 ``\\operatorname{Li}_6(z)`` of a complex number ``z`` of type
 `Complex`.
 
+For ``z`` of a complex type other than `ComplexF16`, `ComplexF32` or
+`ComplexF64`, e.g. `Complex{BigFloat}`, the general function
+[`li`](@ref) is called as `li(6, z)`.
+
 Author: Alexander Voigt
 
 License: MIT
@@ -22,6 +26,9 @@ li6(z::Real) = li6(Complex(z))
 _li6(z::ComplexF16) = oftype(z, _li6(ComplexF32(z)))
 
 _li6(z::ComplexF32) = oftype(z, _li6(ComplexF64(z)))
+
+# other floating point types, e.g. BigFloat
+_li6(z::Complex) = li(6, z)
 
 function _li6(z::ComplexF64)::ComplexF64
     isnan(z) && return oftype(z, NaN)

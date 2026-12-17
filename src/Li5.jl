@@ -3,7 +3,11 @@
 
 Returns the complex 5th order polylogarithm
 ``\\operatorname{Li}_5(z)`` of a complex number ``z`` of type
-`ComplexF`.
+`Complex`.
+
+For ``z`` of a complex type other than `ComplexF16`, `ComplexF32` or
+`ComplexF64`, e.g. `Complex{BigFloat}`, the general function
+[`li`](@ref) is called as `li(5, z)`.
 
 Author: Alexander Voigt
 
@@ -22,6 +26,9 @@ li5(z::Real) = li5(Complex(z))
 _li5(z::ComplexF16) = oftype(z, _li5(ComplexF32(z)))
 
 _li5(z::ComplexF32) = oftype(z, _li5(ComplexF64(z)))
+
+# other floating point types, e.g. BigFloat
+_li5(z::Complex) = li(5, z)
 
 function _li5(z::ComplexF64)::ComplexF64
     isnan(z) && return oftype(z, NaN)

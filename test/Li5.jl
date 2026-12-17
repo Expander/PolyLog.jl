@@ -5,8 +5,16 @@
     test_function_on_data(PolyLog.li5, map(ComplexF32, cmpl_data), 1e-6, 1e-6)
     test_function_on_data(PolyLog.li5, map(ComplexF16, cmpl_data), 1e-2, 1e-2)
 
+    # types other than Float16, Float32, Float64 call li(5, z);
+    # only every 100th complex point, because li(5, z) is slow for BigFloat
+    setprecision(BigFloat, MAX_BINARY_DIGITS) do
+        test_function_on_data(PolyLog.li5, cmpl_data[1:100:end, :], 32*eps(BigFloat), 32*eps(BigFloat))
+        @test typeof(PolyLog.li5(BigFloat(0.5))) == Complex{BigFloat}
+        @test typeof(PolyLog.li5(Complex{BigFloat}(0.5, 0.5))) == Complex{BigFloat}
+    end
+
     # test signbit for 0.0 and -0.0 arguments
-    for T in (Float16, Float32, Float64)
+    for T in (Float16, Float32, Float64, BigFloat)
         @test  signbit(real(PolyLog.li5(T(-0.0))))
         @test !signbit(imag(PolyLog.li5(T(-0.0))))
         @test !signbit(real(PolyLog.li5(T( 0.0))))
