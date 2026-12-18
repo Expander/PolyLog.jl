@@ -243,6 +243,22 @@ end
     @test PolyLog.reli(-300, 1/30) == Inf
     @test PolyLog.reli(-300, 30.0) == -Inf
 
+    # n < 0, overflow of Li(n,z) for z near 1: ±Inf with the correct signs
+    # (previously wrong signs or, for NaN partial sums, an endless loop)
+    @test PolyLog.li(-160, 0.5*cis(0.01))  == Complex(-Inf,  Inf)
+    @test PolyLog.li(-160, 0.5*cis(0.001)) == Complex( Inf,  Inf)
+    @test PolyLog.li(-171, 1.1*cis(-0.2))  == Complex( Inf, -Inf)
+    @test PolyLog.reli(-100 , 1.01) == -Inf
+    @test PolyLog.reli(-160 , 1.5 ) == -Inf
+    @test PolyLog.reli(-1000, 1.5 ) == -Inf
+    @test PolyLog.reli(-200 , 0.95) ==  Inf
+
+    # n < 0, overflow of the Taylor series for small or large |z|
+    @test PolyLog.li(-200, 0.2*cis(0.05))  == Complex( Inf, -Inf)
+    @test PolyLog.li(-200, 0.2*cis(0.2))   == Complex( Inf, -Inf)
+    @test PolyLog.li(-250, 0.01*cis(0.2))  == Complex(-Inf, -Inf)
+    @test PolyLog.li(-250, 50*cis(0.05))   == Complex( Inf, -Inf)
+
     # large n and large |z|: l^n and 1/n! overflow/underflow separately
     @test PolyLog.li(179, 1e43 + 0im) ≈ 1.0000000000008758e43 - 8.5917506741602987e30im rtol=1e-14
     @test PolyLog.li(179, 1e43 + 1e30im) ≈ 1.0000000000008758e43 + 9.5917506741617961e30im rtol=1e-14

@@ -49,7 +49,10 @@ function _reli(n::Integer, x::Real)
         # arXiv:2010.09860
         l2 = ln_sqr(x)
         if (2*pi)^2*x*x < l2
-            li_series_taylor(n, x)
+            s = li_series_taylor(n, x)
+            # for x < 0 the terms alternate in sign, so the sign of
+            # an overflowing partial sum may be wrong
+            isfinite(s) || x > zero(x) ? s : real(li_series_pole(n, l))
         elseif l2 < (512/1000*2*pi)^2
             real(li_series_unity_neg(n, Complex(x)))
         else
@@ -145,7 +148,10 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         use_series_pole(n, l) && return li_series_pole(n, l)
         l2 = abs2(l)
         if 4*convert(T, pi)^2*abs2(z) < l2
-            li_series_taylor(n, z)
+            s = li_series_taylor(n, z)
+            # the signs of an overflowing partial sum may be wrong,
+            # li_series_pole returns +-Inf with the correct signs
+            isfinite(s) ? s : li_series_pole(n, l)
         elseif l2 < (512/1000*2*convert(T, pi))^2
             li_series_unity_neg(n, z)
         else
@@ -305,10 +311,12 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
 end
 
 # Method of li_series_unity_neg for Float16, Float32 and Float64,
-# where n! and zeta(n - k) overflow for large |n| although Li(n,z)
-# is finite.  The prefactor gamma(1-n) (-ln(z))^(n-1) and the series
-# coefficients are therefore built up incrementally.  The series
-# coefficients are expressed via the functional equation
+# where n! and zeta(n - k) overflow for large |n|.  The prefactor
+# gamma(1-n) (-ln(z))^(n-1) and the series coefficients are therefore
+# built up incrementally, and the whole sum is scaled by 2^(-e), where
+# 2^e is the order of magnitude of the prefactor.  Thus, if Li(n,z)
+# overflows, each of its parts is +-Inf with the correct sign.  The
+# series coefficients are expressed via the functional equation
 #
 # zeta(-s) = 2 (-1)^((s+1)/2) s!/(2pi)^(s+1) zeta(s+1)   (s odd)
 function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:SimpleFloat}
@@ -316,36 +324,22 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
     l = clog(z)
     l2 = l*l
 
-    # prefactor m!/(-l)^(m+1)
-    pre = fac(m, T)*(-l)^(n - 1)
-    if !isfinite(pre)
-        nl = -l
-        pre = inv(nl)
-        for k in 1:m
-            pre *= T(k)/nl
-            !isfinite(pre) && break
-        end
-    end
-
-    sum = pre
+    # prefactor m!/(-l)^(m+1) = 2^e sum
+    (sum, e) = pole_prefactor(m, inv(-l))
 
     if iseven(n)
         kmin = 1
     else
         kmin = 2
-        sum += zeta(n, T)
+        sum += ldexp_zeta_neg(m, e, T)
     end
 
-    # c = s!/(k! (2pi)^(s+1)) l^k with s = k + m odd
+    # c = 2^(-e) s!/(k! (2pi)^(s+1)) l^k with s = k + m odd
     s = kmin + m
-    twopi = 2*convert(T, pi)
-    c = inv(twopi)
-    for j in 1:s
-        c *= T(j)/twopi
-        !isfinite(c) && break
-    end
-    c = c*(kmin == 1 ? l : l2/2)
+    (cs, es) = fac_twopi(s, T)
+    c = ldexp_nz(cs, es - e)*(kmin == 1 ? l : l2/2)
     sgn = iseven((s + 1)÷2) ? one(T) : -one(T)
+    twopi = 2*convert(T, pi)
     l2twopi2 = l2/(twopi*twopi)
 
     for k in kmin:2:max_n(typeof(n))
@@ -353,6 +347,7 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
         !isfinite(term) && break
         sum_old = sum
         sum += term
+        !isfinite(sum) && break
         ratio = T(s + 1)*T(s + 2)/(T(k + 1)*T(k + 2))*l2twopi2
         # For large |n| the first terms may be negligible compared to
         # the prefactor, but grow later.  Stop only once the terms
@@ -363,8 +358,40 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
         sgn = -sgn
     end
 
-    sum
+    ldexp_complex(sum, e)
 end
+
+# returns (c, e) with 2^e c = s!/(2pi)^(s+1), avoiding an overflow
+function fac_twopi(s::Integer, ::Type{T}) where T
+    twopi = 2*convert(T, pi)
+    f = fac(s, T)
+    p = twopi^(s + 1)
+    isfinite(f) && isfinite(p) && return (f/p, 0)
+    cmax = sqrt(sqrt(floatmax(T)))
+    c = inv(twopi)
+    e = 0
+    for j in 1:s
+        c *= T(j)/twopi
+        if c > cmax
+            ec = exponent(c)
+            c = ldexp(c, -ec)
+            e += ec
+        end
+    end
+    (c, e)
+end
+
+# returns 2^(-e) zeta(-m) for odd m > 0, avoiding an overflow
+function ldexp_zeta_neg(m::Integer, e::Integer, ::Type{T}) where T
+    z = zeta(-m, T)
+    isfinite(z) && return ldexp_nz(z, -e)
+    (c, ec) = fac_twopi(m, T)
+    sgn = iseven((m + 1)÷2) ? one(T) : -one(T)
+    2*sgn*zeta(m + 1, T)*ldexp_nz(c, ec - e)
+end
+
+# returns 2^e x, faster than ldexp(x, e) for e = 0
+ldexp_nz(x::Real, e::Integer) = iszero(e) ? x : ldexp(x, e)
 
 # returns true if Li(n,z) for n < 0 should be calculated using
 # li_series_pole, given l = ln(z).  This is the case if the Taylor
@@ -476,15 +503,23 @@ function pole_prefactor(m::Integer, winv::Complex{T}) where T
     a = max(abs(real(Ps)), abs(imag(Ps)))
     isfinite(a) && a >= floatmin(T) && return (Ps, 0)
 
-    Ps = winv
-    e = 0
+    # m! winv^(m+1) = 2^(ew (m+1)) m! w^(m+1) with winv = 2^ew w and |w| ~ 1
+    ew = exponent(max(abs(real(winv)), abs(imag(winv))))
+    w = ldexp_complex(winv, -ew)
+    # renormalize only if Ps leaves [amin, amax]
+    amax = sqrt(sqrt(floatmax(T)))
+    amin = inv(amax)
+    Ps = w
+    e = ew*(m + 1)
     for k in 1:m
-        Ps *= T(k)*winv
+        Ps *= T(k)*w
         a = max(abs(real(Ps)), abs(imag(Ps)))
-        (iszero(a) || !isfinite(a)) && return (Ps, 0)
-        ea = exponent(a)
-        Ps = ldexp_complex(Ps, -ea)
-        e += ea
+        if !(amin <= a <= amax)
+            (iszero(a) || !isfinite(a)) && return (Ps, e)
+            ea = exponent(a)
+            Ps = ldexp_complex(Ps, -ea)
+            e += ea
+        end
     end
     (Ps, e)
 end
