@@ -117,6 +117,12 @@ end
 Returns the complex trilogarithm ``\\operatorname{Li}_3(z)`` of a
 complex number ``z`` of type `Complex`.
 
+The function has a branch cut along the real axis for ``z > 1``.  On
+the cut, i.e. if the imaginary part of ``z`` is zero, the value below
+the cut,
+``\\lim_{\\varepsilon\\to 0^+}\\operatorname{Li}_3(z - i\\varepsilon)``,
+is returned, independent of the sign of the zero.
+
 If only real arguments ``z\\in\\mathbb{R}`` are considered and one is
 interested only in the real part of the trilogarithm,
 ``\\Re[\\operatorname{Li}_3(z)]``, refer to the function

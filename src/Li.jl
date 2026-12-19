@@ -101,6 +101,12 @@ University of Kent (1992)](https://www.cs.kent.ac.uk/pubs/1992/110/)].
 For ``n \\le 0`` the function has a pole at ``z = 1``, where `Inf` is
 returned.
 
+For ``n \\ge 1`` the function has a branch cut along the real axis for
+``z > 1``.  On the cut, i.e. if the imaginary part of ``z`` is zero,
+the value below the cut,
+``\\lim_{\\varepsilon\\to 0^+}\\operatorname{Li}_n(z - i\\varepsilon)``,
+is returned, independent of the sign of the zero.
+
 If only real arguments ``z\\in\\mathbb{R}`` are considered and one is
 interested only in the real part of the polylogarithm,
 ``\\Re[\\operatorname{Li}_n(z)]``, refer to the function

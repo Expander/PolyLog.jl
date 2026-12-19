@@ -9,6 +9,12 @@ For ``z`` of a complex type other than `ComplexF16`, `ComplexF32` or
 `ComplexF64`, e.g. `Complex{BigFloat}`, the general function
 [`li`](@ref) is called as `li(5, z)`.
 
+The function has a branch cut along the real axis for ``z > 1``.  On
+the cut, i.e. if the imaginary part of ``z`` is zero, the value below
+the cut,
+``\\lim_{\\varepsilon\\to 0^+}\\operatorname{Li}_5(z - i\\varepsilon)``,
+is returned, independent of the sign of the zero.
+
 Author: Alexander Voigt
 
 License: MIT
@@ -34,18 +40,25 @@ function _li5(z::ComplexF64)::ComplexF64
     isnan(z) && return oftype(z, NaN)
     isinf(z) && return oftype(z, -Inf)
 
-    if iszero(imag(z))
-        if iszero(real(z))
-            return z
+    if iszero(imag(z)) && real(z) <= 1.0
+        x = real(z)
+        re = if iszero(x)
+            x
+        elseif x == 1.0
+            ZETA5_F64
+        elseif x == -1.0
+            -15/16*ZETA5_F64
+        else
+            real(li5_approx(z))
         end
-        if real(z) == 1.0
-            return complex(ZETA5_F64)
-        end
-        if real(z) == -1.0
-            return complex(-15/16*ZETA5_F64)
-        end
+        return Complex(re, imag(z)) # keep the sign of imag(z)
     end
 
+    li5_approx(z)
+end
+
+# returns Li5(z) for finite z not equal to 0 or 1
+function li5_approx(z::ComplexF64)::ComplexF64
     nz::Float64  = abs(z)
     pz::Float64  = angle(z)
     lnz::Float64 = log(nz)

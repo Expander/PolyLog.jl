@@ -334,6 +334,45 @@ end
     @test PolyLog.reli(179, -1e43) ≈ -9.9999999999885495e42 rtol=1e-14
     @test PolyLog.reli(179, 1e43) ≈ 1.0000000000008758e43 rtol=1e-14
 
+    # real z outside of the branch cut: the sign of a zero imaginary part
+    # is kept
+    for (n, f) in ((0, PolyLog.li0), (1, PolyLog.li1), (2, PolyLog.li2),
+                   (3, PolyLog.li3), (4, PolyLog.li4), (5, PolyLog.li5),
+                   (6, PolyLog.li6))
+        for T in (Float16, Float32, Float64, BigFloat)
+            for x in (T(-3), T(-1), T(-0.5), -T(0), T(0), T(0.5), T(1)), y in (T(0), -T(0))
+                z = Complex(x, y)
+                for res in (f(z), PolyLog.li(n, z))
+                    @test iszero(imag(res))
+                    @test signbit(imag(res)) == signbit(y)
+                    @test real(res) ≈ PolyLog.reli(n, x) rtol=4*eps(T)
+                end
+                @test !signbit(imag(f(x)))
+            end
+            # for n = 0 there is no branch cut
+            if n == 0
+                @test !signbit(imag(f(Complex(T(2),  T(0)))))
+                @test  signbit(imag(f(Complex(T(2), -T(0)))))
+            end
+        end
+    end
+
+    # branch cut for n > 0 and real z > 1: the value below the cut is
+    # returned, independent of the sign of the zero imaginary part
+    for (n, f) in ((1, PolyLog.li1), (2, PolyLog.li2), (3, PolyLog.li3),
+                   (4, PolyLog.li4), (5, PolyLog.li5), (6, PolyLog.li6),
+                   (1, z -> PolyLog.li(1, z)), (2, z -> PolyLog.li(2, z)),
+                   (5, z -> PolyLog.li(5, z)), (10, z -> PolyLog.li(10, z)))
+        for T in (Float16, Float32, Float64, BigFloat), x in (T(2), T(10))
+            below = f(Complex(x, T == BigFloat ? -T(1e-300) : -floatmin(T)))
+            im_below = -big(pi)*log(big(x))^(n - 1)/factorial(n - 1)
+            for z in (Complex(x, zero(T)), Complex(x, -zero(T)), x)
+                @test f(z) ≈ below rtol=16*eps(T)
+                @test imag(f(z)) ≈ im_below rtol=16*eps(T) atol=floatmin(T)
+            end
+        end
+    end
+
     # -n must not overflow for small integer types
     @test PolyLog.reli(Int8(-128), -0.5) ≈ 6.8441712706018885e149 rtol=rtol_cond(156)
     @test PolyLog.reli(Int8(-128), 0.5) == PolyLog.reli(-128, 0.5)

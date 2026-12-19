@@ -24,9 +24,15 @@ function _li0(z::Number)
     if iszero(z)
         z
     elseif isinf(z)
-        -one(z)
-    elseif z isa Complex && isone(z)
-        oftype(z, Inf) # pole at z = 1
+        oftype(z, -1)
+    elseif z isa Complex && iszero(imag(z))
+        # keep the sign of imag(z)
+        (x, y) = reim(z)
+        if isone(x)
+            Complex(oftype(x, Inf), y) # pole at z = 1
+        else
+            Complex(x/(1 - x), y/(1 - x)^2)
+        end
     else
         z/(1 - z)
     end

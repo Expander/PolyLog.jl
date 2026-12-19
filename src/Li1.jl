@@ -39,6 +39,12 @@ Returns the complex 1st order polylogarithm
 ``\\operatorname{Li}_1(z) = -\\ln(1 - z)`` of a complex number
 ``z`` of type `Complex`.
 
+The function has a branch cut along the real axis for ``z > 1``.  On
+the cut, i.e. if the imaginary part of ``z`` is zero, the value below
+the cut,
+``\\lim_{\\varepsilon\\to 0^+}\\operatorname{Li}_1(z - i\\varepsilon)``,
+is returned, independent of the sign of the zero.
+
 If only real arguments ``z\\in\\mathbb{R}`` are considered and one is
 interested only in the real part, ``\\Re[\\operatorname{Li}_1(z)]``,
 refer to the function [`reli1`](@ref), which may be a faster
@@ -62,8 +68,10 @@ julia> li1(BigFloat("1.0") + 1im)
 li1(z::Complex) = _li1(float(z))
 
 function _li1(z::Complex)
-    if iszero(z)
-        z
+    if iszero(imag(z)) && real(z) <= one(real(z))
+        # keep the sign of imag(z)
+        x = real(z)
+        Complex(iszero(x) ? x : -log1p(-x), imag(z))
     else
         -clog1p(-z)
     end
