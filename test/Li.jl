@@ -372,6 +372,28 @@ end
         end
     end
 
+    # test close to x = -1 and x = 1, where the Taylor series converges
+    # slowly, with a working precision that may differ from the one of x
+    for n in (3, 5, 10, 20, 30, 60), x in (-1 + big(1e-12), -1 - big(1e-12), 1 - big(1e-12), big(-0.95), big(0.95))
+        expected = setprecision(() -> real(PolyLog.li(n, Complex(x, big(1e-200)))), BigFloat, 400)
+        for prec in (128, 256)
+            @test setprecision(() -> PolyLog.reli(n, x), BigFloat, prec) ≈ expected rtol=16*big(2.0)^(1 - prec)
+        end
+        # compare with a different x, because x is rounded to Float64
+        xd = Float64(x)
+        expected = setprecision(() -> PolyLog.reli(n, big(xd)), BigFloat, 400)
+        @test PolyLog.reli(n, xd) ≈ expected rtol=8*eps(Float64)
+    end
+
+    # the imaginary part must be precise close to the negative real axis:
+    # Im(Li(n,x+iy)) = y Li(n-1,x)/x for y -> 0
+    for n in 3:30, x in (-0.6, -0.8, -1.0, -1.04, -1.3, -1.6, -5.0), y in (1e-27, -1e-27)
+        expected = y*PolyLog.reli(n - 1, x)/x
+        # li4, li5 and li6 are not yet precise here
+        n in 4:6 || @test imag(PolyLog.li(n, Complex(x, y))) ≈ expected rtol=2e-14
+        @test imag(setprecision(() -> PolyLog.li(n, Complex(big(x), big(y))), BigFloat, 256)) ≈ expected rtol=2e-14
+    end
+
     # -n must not overflow for small integer types
     @test PolyLog.reli(Int8(-128), -0.5) ≈ 6.8441712706018885e149 rtol=rtol_cond(156)
     @test PolyLog.reli(Int8(-128), 0.5) == PolyLog.reli(-128, 0.5)
