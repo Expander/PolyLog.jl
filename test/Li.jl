@@ -379,92 +379,34 @@ end
         for prec in (128, 256)
             @test setprecision(() -> PolyLog.reli(n, x), BigFloat, prec) ≈ expected rtol=16*big(2.0)^(1 - prec)
         end
-        # compare with a different x, because x is rounded to Float64
-        xd = Float64(x)
-        expected = setprecision(() -> PolyLog.reli(n, big(xd)), BigFloat, 400)
-        @test PolyLog.reli(n, xd) ≈ expected rtol=8*eps(Float64)
     end
 
-    # test x > 1, where the inversion formula suffers from cancellations
-    # for even n if x ~ 1
-    for n in (5, 6, 8, 10, 20, 21, 30, 100), x in (nextfloat(1.0), 1 + 1e-10, 1.0001, 1.01, 1.3, 2.5, 9.99, 10.01)
-        for T in (Float32, Float64)
-            xT = T(x)
-            xT > 1 || continue
-            expected = setprecision(() -> real(PolyLog.li(n, Complex(big(xT), big(1e-200)))), BigFloat, 400)
-            @test PolyLog.reli(n, xT) ≈ expected rtol=8*eps(T)
-        end
+    # Points close to the branch cut, the negative real axis, z = 1 and the
+    # borders of the different approximations, where the real and imaginary
+    # parts must be precise separately.  The points are exactly
+    # representable, except for small imaginary parts.  Points close to a
+    # zero of the real or imaginary part are not included.
+    setprecision(BigFloat, MAX_BINARY_DIGITS) do
+        critical_data = read_with_order_from(joinpath(@__DIR__, "data", "LiCritical.txt"), BigFloat)
+        tol(n) = n < 0 ? 256 : (n <= 10 ? 16 : 128)
+        test_critical_data(critical_data, Float16 , n -> 2*eps(Float16)) # calculated with Float64
+        test_critical_data(critical_data, Float32 , n -> 2*eps(Float32)) # calculated with Float64
+        test_critical_data(critical_data, Float64 , n -> tol(n)*eps(Float64))
+        test_critical_data(critical_data, BigFloat, n -> tol(n)*eps(BigFloat))
     end
 
-    # the imaginary part must be precise close to the negative real axis:
-    # Im(Li(n,x+iy)) = y Li(n-1,x)/x for y -> 0
-    for n in 3:30, x in (-0.6, -0.8, -1.0, -1.04, -1.3, -1.6, -5.0), y in (1e-27, -1e-27)
-        expected = y*PolyLog.reli(n - 1, x)/x
-        @test imag(PolyLog.li(n, Complex(x, y))) ≈ expected rtol=2e-14
-        @test imag(setprecision(() -> PolyLog.li(n, Complex(big(x), big(y))), BigFloat, 256)) ≈ expected rtol=2e-14
+    # tiny imaginary part close to the negative real axis and close to the
+    # branch cut: Im(Li(n,x+iy)) = y Li(n-1,x)/x +- pi log(x)^(n-1)/(n-1)!
+    for n in (-10, -7, -3, 3, 5, 7, 20), x in (-0.6, -1.0, -5.0), y in (1e-200, -1e-200)
+        @test imag(PolyLog.li(n, Complex(x, y))) ≈ y*PolyLog.reli(n - 1, x)/x rtol=64*eps(Float64)
+    end
+    for n in (2, 3, 4, 5, 6, 7, 20), x in (1.25, 3.0, 20.0), s in (-1, 1)
+        @test imag(PolyLog.li(n, Complex(x, s*1e-200))) ≈ s*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
     end
 
-    # the imaginary part must be precise on both sides of the branch cut:
-    # Im(Li(n,x+iy)) = y Li(n-1,x)/x +- pi log(x)^(n-1)/(n-1)! for y -> 0
-    for n in (5, 6, 7, 8, 9, 10, 15, 20, 30, 100), x in (1.001, 1.1, 1.35, 1.5, 3.0, 9.0, 20.0, 1e4), y in (1e-3, 1e-10, 1e-18, 1e-40), s in (-1, 1)
-        z = Complex(x, s*y)
-        expected = setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 400)
-        @test PolyLog.li(n, z) ≈ expected rtol=16*eps(Float64)
-        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=64*eps(Float64)
-        if y < 1e-10
-            im_cut = setprecision(() -> s*pi*log(big(x))^(n - 1)/factorial(big(n - 1)) + s*big(y)*PolyLog.reli(n - 1, big(x))/x, BigFloat, 400)
-            @test imag(expected) ≈ im_cut rtol=1e-15
-        end
-    end
-
-    # Li(n,z) for small -n is a rational function
-    for T in (Float32, Float64, BigFloat)
-        for z in (Complex(-0.3, 1e-25), Complex(-0.9, -1e-25), Complex(-1.5, 1e-25), Complex(-20.0, -1e-25), 0.2 - 0.3im,
-                  0.6 + 0.8im, 0.8 - 0.6im, -0.6 + 0.8im, cis(1.0), cis(2.0), cis(-3.0), 0.5 + 0.01im, 1.5 - 0.01im, 1.0 + 0.5im, 3.0 + 4.0im, -50.0 + 1.0im)
-            zT = Complex{T}(z)
-            zb = Complex{BigFloat}(zT)
-            for (n, f) in ((-1, z -> z/(1 - z)^2), (-2, z -> z*(1 + z)/(1 - z)^3), (-3, z -> z*(1 + 4*z + z^2)/(1 - z)^4),
-                           (-4, z -> z*(1 + 11*z + 11*z^2 + z^3)/(1 - z)^5),
-                           (-5, z -> z*(1 + 26*z + 66*z^2 + 26*z^3 + z^4)/(1 - z)^6),
-                           (-6, z -> z*(1 + 57*z + 302*z^2 + 302*z^3 + 57*z^4 + z^5)/(1 - z)^7))
-                expected = setprecision(() -> f(zb), BigFloat, 600)
-                @test PolyLog.li(n, zT) ≈ expected rtol=512*eps(T)
-                # for |z| ~ 1 the imaginary part may vanish
-                if abs(abs(zb) - 1) > 0.05
-                    @test imag(PolyLog.li(n, zT)) ≈ imag(expected) rtol=1024*eps(T)
-                end
-            end
-        end
-    end
-
-    # Li(n,z) for n < -6 close to the negative real axis, compared to
-    # Li(-m,z) = z P(m,z)/(1 - z)^(m + 1) with the Eulerian polynomials P
-    eulerian = [BigInt[1]]
-    for m in 2:102
-        a = eulerian[end]
-        push!(eulerian, [(k < m - 1 ? (k + 1)*a[k + 1] : big(0)) + (k > 0 ? (m - k)*a[k] : big(0)) for k in 0:(m - 1)])
-    end
-    function li_eulerian(m, z)
-        p = zero(z)
-        for c in reverse(eulerian[m])
-            p = p*z + c
-        end
-        z*p/(1 - z)^(m + 1)
-    end
-    for m in (7, 8, 10, 15, 30, 100), x in (-1e-10, -1e-3, -0.05, -0.3, -0.97, -1.0, -1.1, -4.0, -300.0), y in (1e-200, 1e-20, 1e-9, 1e-5, 1e-3, 0.02), s in (-1, 1)
-        for T in (Float32, Float64, BigFloat)
-            z = Complex{T}(x, s*y*abs(x))
-            iszero(imag(z)) && continue
-            # li, li', li'' with respect to log(z)
-            (l0, l1, l2) = setprecision(() -> [li_eulerian(k, Complex{BigFloat}(z)) for k in (m, m + 1, m + 2)], BigFloat, 1400)
-            T != BigFloat && !(sqrt(floatmin(T)) < abs(l0) && abs(l2) < floatmax(T)/1000) && continue
-            res = PolyLog.li(-m, z)
-            # errors are relative to the value plus its change due to
-            # rounding of z, because Li(-m,z) has zeros at z < 0
-            @test abs(res - l0) <= 32*eps(T)*(abs(l0) + abs(l1))
-            psi = abs(angle(-Complex{BigFloat}(z)))
-            @test abs(imag(res) - imag(l0)) <= 256*eps(T)*(abs(imag(l0)) + psi*(abs(l1) + abs(l2))) + 4*nextfloat(zero(T))
-        end
+    # |z| = 1 up to rounding errors
+    for n in -6:-1, t in 0.6:0.1:3.1
+        @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)
     end
 
     # precision for n < -6 and BigFloat on the negative real axis

@@ -49,27 +49,4 @@
         @test PolyLog.li5(Complex(x, x)) == Complex(-Inf, 0.0)
     end
     @test isnan(PolyLog.li5(Complex(NaN, 1.0)))
-
-    # test points around |log(z)| = 1, close to the negative real axis and
-    # close to z = 1
-    for z in (0.54 - 0.84im, 0.5476242553739632 + 0.8918274416577945im, 0.37 + 0.08im, 2.7 - 0.01im,
-              -1.04 - 1e-27im, -0.99 + 1e-20im, -30 + 1e-9im, 1.002 + 1e-8im, 1.00001 - 1e-7im)
-        expected = setprecision(() -> PolyLog.li(5, Complex{BigFloat}(z)), BigFloat, 400)
-        @test PolyLog.li5(z) ≈ expected rtol=16*eps(Float64)
-        @test imag(PolyLog.li5(z)) ≈ imag(expected) rtol=64*eps(Float64)
-        z = ComplexF32(z)
-        expected = setprecision(() -> PolyLog.li(5, Complex{BigFloat}(z)), BigFloat, 400)
-        @test PolyLog.li5(z) ≈ expected rtol=eps(Float32)
-        @test imag(PolyLog.li5(z)) ≈ imag(expected) rtol=eps(Float32)
-    end
-
-    # the small imaginary part must be precise on and close to the branch cut
-    for x in (1.5, 2.6, 2.72, 2.8, 3.1, 4.2, 10.0, 1e3), y in (0.0, -0.0, 1e-20, -1e-20, 1e-3, -1e-3)
-        z = Complex(x, y)
-        # on the branch cut the value below the cut is returned
-        zb = Complex(big(x), iszero(y) ? -big(1e-200) : big(y))
-        expected = setprecision(() -> PolyLog.li(5, zb), BigFloat, 400)
-        @test PolyLog.li5(z) ≈ expected rtol=8*eps(Float64)
-        @test imag(PolyLog.li5(z)) ≈ imag(expected) rtol=16*eps(Float64)
-    end
 end

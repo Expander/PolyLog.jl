@@ -80,18 +80,4 @@
         @test PolyLog.li3(Complex(1.0, x)) == Complex(-Inf, 0.0)
     end
     @test isnan(PolyLog.li3(Complex(NaN, 1.0)))
-
-    # test points around |log(z)| = 1, close to the negative real axis and
-    # close to z = 1
-    for z in (0.54 - 0.84im, 0.5304701243642224 - 0.8258475718193928im, 0.37 + 0.001im, 2.7 - 0.01im,
-              -1.0434233393620296 - 1.6312650985880457e-27im, -0.99 + 1e-20im, -30 + 1e-9im,
-              1.0020605719721474 + 2.652420584937565e-8im, 1.0000054391793238 - 2.4912314982047453e-7im)
-        expected = setprecision(() -> PolyLog.li(3, Complex{BigFloat}(z)), BigFloat, 400)
-        @test PolyLog.li3(z) ≈ expected rtol=8*eps(Float64)
-        @test imag(PolyLog.li3(z)) ≈ imag(expected) rtol=32*eps(Float64)
-        z = ComplexF32(z)
-        expected = setprecision(() -> PolyLog.li(3, Complex{BigFloat}(z)), BigFloat, 400)
-        @test PolyLog.li3(z) ≈ expected rtol=eps(Float32)
-        @test imag(PolyLog.li3(z)) ≈ imag(expected) rtol=eps(Float32)
-    end
 end
