@@ -53,7 +53,8 @@ end
         test_function_on_data(li2_accel    , real_data_less_1, ep, ep)
     end
 
-    test_function_on_data(PolyLog.li2  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
+    # the precision is limited by the rounding of z close to 1, see below
+    test_function_on_data(PolyLog.li2  , map(ComplexF64, cmpl_data), 0, 16*eps(Float64))
     # close to x = 1 the precision is limited by the rounding of x, because
     # Li2 has an infinite slope there
     near_1 = [abs(x - 1) < 0.01 for x in real_data[:,1]]
@@ -62,7 +63,8 @@ end
     test_function_on_data(PolyLog.reli2, map(Float64   , real_data_near_1), 0, 16*eps(Float64))
     test_function_on_data(PolyLog.reli2, map(Float64   , real_data_not_near_1), 0, 2*eps(Float64))
 
-    test_function_on_data(PolyLog.li2  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
+    # some values are subnormal
+    test_function_on_data(PolyLog.li2  , map(ComplexF32, cmpl_data), 2*nextfloat(0.0f0), 8*eps(Float32))
     test_function_on_data(PolyLog.reli2, map(Float32   , real_data_near_1), 0, 4*eps(Float32))
     test_function_on_data(PolyLog.reli2, map(Float32   , real_data_not_near_1), 0, 2*eps(Float32))
 
@@ -77,6 +79,19 @@ end
 
     test_function_on_data(li2_accel, filter_ComplexF16(map(ComplexF16, cmpl_data_less_1)), 1e-2, 1e-2)
     test_function_on_data(li2_accel, map(Float16, real_data_less_1), 1e-2, 1e-2)
+
+    # li2 close to the borders of the different approximations
+    for z in (cis(big(pi)/3), cis(-big(pi)/3) + big(1e-5), 0.5 + 0.02im, 0.5 - 1.4im, 0.5000001 + 0.9im,
+              0.98*cis(2), 1.001*cis(2), 0.995*cis(-1.3), 0.21 + 0.61im, 2 + 1e-5im, 1 - 1e-9im, -1 + 1e-10im)
+        expected = setprecision(() -> PolyLog.li2(Complex{BigFloat}(z)), BigFloat, 400)
+        res = setprecision(() -> PolyLog.li2(Complex{BigFloat}(z)), BigFloat, 256)
+        @test res ≈ expected rtol=16*big(2.0)^-255
+        for T in (Float16, Float32, Float64)
+            zT = Complex{T}(z)
+            expected = setprecision(() -> PolyLog.li2(Complex{BigFloat}(zT)), BigFloat, 400)
+            @test PolyLog.li2(zT) ≈ expected rtol=8*eps(T)
+        end
+    end
 
     # test signbit for 0.0 and -0.0 arguments
     for T in (Float16, Float32, Float64, BigFloat)
