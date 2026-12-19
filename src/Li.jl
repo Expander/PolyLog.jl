@@ -66,6 +66,9 @@ function _reli(n::Integer, x::Real)
         reli3(x)
     elseif issimplefloat(x) && n == 4
         reli4(x)
+    elseif x > one(x) && use_series_unity(n, x)
+        # avoids cancellations in the inversion formula for even n
+        li_series_unity_pos(n, x)
     else # n > 4, or n = 3, 4 for types other than Float16, Float32, Float64
         # transform x to [-1,1]
         (x, rest, sgn) = if x < -one(x)
@@ -214,6 +217,12 @@ signed_n(n::Union{Int8,Int16,Int32}) = Int(n)
 signed_n(n::Unsigned) = n <= typemax(Int) ? Int(n) : BigInt(n)
 signed_n(n::Bool) = Int(n)
 
+# returns true if for x > 1 the series expansion of Li(n,x) around
+# x = 1 should be used directly, without using the inversion formula
+function use_series_unity(n::Integer, x::Real)
+    issimplefloat(x) ? x < 10 : (3*x < 4 && is_taylor_slow(n, inv(x), 1))
+end
+
 # returns lim_{x -> ±Inf} Re[Li(n,x)]
 reli_inf(n::Integer, x::Real) = n == 0 ? -one(x) : (n < 0 ? zero(x) : oftype(x, -Inf))
 
@@ -251,6 +260,10 @@ function inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T
     2*sum - q
 end
 
+# returns log(-l) for complex l and Re[log(-l)] for real l
+log_minus(l::Complex) = clog(-l)
+log_minus(l::Real) = log(abs(l))
+
 # returns Li(n,z) using the series expansion of Li(n,z) for n > 0 and
 # z ~ 1:
 #
@@ -261,6 +274,8 @@ end
 # zeta(1) = -log(-log(z)) + harmonic(n - 1)
 #
 # harmonic(n) = sum(k=1:n, 1/k)
+#
+# For real z > 1 the real part of Li(n,z) is returned.
 function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
     l = clog(z)
     sum = zeta(n, T)
@@ -274,7 +289,7 @@ function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
     end
 
     p *= l/(n - 1)
-    sum += (harmonic(n - 1, T) - clog(-l))*p
+    sum += (harmonic(n - 1, T) - log_minus(l))*p
 
     p *= l/n
     sum += zeta(0, T)*p

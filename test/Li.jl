@@ -385,6 +385,17 @@ end
         @test PolyLog.reli(n, xd) ≈ expected rtol=8*eps(Float64)
     end
 
+    # test x > 1, where the inversion formula suffers from cancellations
+    # for even n if x ~ 1
+    for n in (5, 6, 8, 10, 20, 21, 30, 100), x in (nextfloat(1.0), 1 + 1e-10, 1.0001, 1.01, 1.3, 2.5, 9.99, 10.01)
+        for T in (Float32, Float64)
+            xT = T(x)
+            xT > 1 || continue
+            expected = setprecision(() -> real(PolyLog.li(n, Complex(big(xT), big(1e-200)))), BigFloat, 400)
+            @test PolyLog.reli(n, xT) ≈ expected rtol=8*eps(T)
+        end
+    end
+
     # the imaginary part must be precise close to the negative real axis:
     # Im(Li(n,x+iy)) = y Li(n-1,x)/x for y -> 0
     for n in 3:30, x in (-0.6, -0.8, -1.0, -1.04, -1.3, -1.6, -5.0), y in (1e-27, -1e-27)
