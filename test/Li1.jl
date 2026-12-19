@@ -45,6 +45,42 @@
         end
     end
 
+    # real and imaginary part must be precise separately
+    for T in (Float16, Float32, Float64, BigFloat)
+        tiny = nextfloat(zero(T)) # for subnormal results of type Float16
+        for (x, y) in (
+                (0.2116, 0.6152), (0.8, 0.98), (1.998, 0.0447), (1e-3, 0.0447), # |1 - z| ~ 1, Re(Li1(z)) ~ 0
+                (1e-3, 1e-3), (-1e-3, 1e-4), (1 + 1e-2, 1e-3), (1 - 1e-2, -1e-3), # z ~ 0, z ~ 1
+                (2, 1e-3), (10, -1e-3), (0.5, 1e-3), (-1e3, 1e-2), (1e4, -1e-2), # close to the real axis
+                (1, 0.5), (0, 3), (-3, 4))
+            z = Complex{T}(x, y)
+            # -ln(1 - z) with |1 - z|^2 - 1 = x (x - 2) + y^2
+            (re, im) = setprecision(BigFloat, 1024) do
+                (u, v) = (big(real(z)), big(imag(z)))
+                (-log1p(u*(u - 2) + v*v)/2, atan(v, 1 - u))
+            end
+            for res in (PolyLog.li1(z), PolyLog.li(1, z))
+                @test real(res) ≈ re rtol=4*eps(T) atol=tiny
+                @test imag(res) ≈ im rtol=4*eps(T) atol=tiny
+            end
+            @test PolyLog.li1(conj(z)) == conj(PolyLog.li1(z))
+        end
+    end
+
+    # |1 - z| overflows
+    for T in (Float16, Float32, Float64)
+        m = floatmax(T)
+        @test PolyLog.li1(Complex(m, -m)) ≈ Complex(-log(big(m)) - log(big(2))/2, -3*big(pi)/4) rtol=2*eps(T)
+    end
+
+    # infinite arguments
+    for T in (Float16, Float32, Float64, BigFloat)
+        for z in (Complex(T(Inf), T(0)), Complex(T(-Inf), T(0)), Complex(T(1), T(Inf)), Complex(T(Inf), T(-Inf)))
+            @test PolyLog.li1(z) == PolyLog.li(1, z) == Complex(T(-Inf), T(0))
+        end
+        @test isnan(PolyLog.li1(Complex(T(NaN), T(1))))
+    end
+
     @test PolyLog.reli1(-1.0) ≈ -log(2.0)
     @test PolyLog.reli1(-1.0f0) ≈ -log(2.0f0)
     @test PolyLog.reli1(Float16(-1.0)) ≈ Float16(-log(2.0))
