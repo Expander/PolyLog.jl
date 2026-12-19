@@ -67,12 +67,50 @@ julia> li1(BigFloat("1.0") + 1im)
 """
 li1(z::Complex) = _li1(float(z))
 
+_li1(z::ComplexF16) = oftype(z, _li1(ComplexF32(z)))
+
+_li1(z::ComplexF32) = oftype(z, _li1(ComplexF64(z)))
+
+# The real and imaginary part are calculated separately, such that both
+# are precise even if one of them is much smaller than the other.
 function _li1(z::Complex)
-    if iszero(imag(z)) && real(z) <= one(real(z))
-        # keep the sign of imag(z)
-        Complex(_reli1(real(z)), imag(z))
+    isnan(z) && return oftype(z, NaN)
+    isinf(z) && return oftype(z, -Inf)
+
+    (x, y) = reim(z)
+
+    if iszero(y)
+        # x <= 1: keep the sign of imag(z), x > 1: value below the cut
+        Complex(_reli1(x), x <= one(x) ? y : -oftype(x, pi))
     else
-        -clog1p(-z)
+        Complex(-log_abs_1m(x, y), atan(y, one(x) - x))
+    end
+end
+
+# returns ln(|1 - z|) for finite z = x + i y
+function log_abs_1m(x::T, y::T) where T
+    a = one(x) - x
+    r2 = a*a + y*y
+
+    if 1/2 < r2 < 3
+        # |1 - z|^2 - 1 = x (x - 2) + y^2 may be close to 0, so the
+        # rounding errors dd, dp, dq, ds of d = x - 2, p = x d, q = y^2
+        # and s = p + q are taken into account to first order
+        d = x - 2
+        b = d - x
+        dd = (x - (d - b)) - (2 + b)
+        p = x*d
+        dp = fma(x, d, -p)
+        q = y*y
+        dq = fma(y, y, -q)
+        s = p + q
+        c = s - p
+        ds = (p - (s - c)) + (q - c)
+        log1p(s + (ds + dp + dq + x*dd))/2
+    else
+        h = hypot(a, y)
+        # h may overflow although z is finite
+        isfinite(h) ? log(h) : log(hypot(a/2, y/2)) + log(oftype(x, 2))
     end
 end
 
