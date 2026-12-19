@@ -10,15 +10,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64]
+        arch: [default]
         os: [ubuntu-latest, macOS-latest, Windows-latest]
         version: ['1.0', '1']
+        # Julia 1.0 is not available for Apple Silicon: run the x64
+        # version (emulated) instead
+        exclude:
+          - os: macOS-latest
+            version: '1.0'
+        include:
+          - os: macOS-latest
+            version: '1.0'
+            arch: x64
 
     steps:
-      - uses: actions/checkout@v2
-      - uses: julia-actions/setup-julia@v1
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
-      - uses: julia-actions/julia-buildpkg@latest
-      - uses: julia-actions/julia-runtest@latest
+          force-arch: ${{ matrix.arch == 'x64' }}
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
