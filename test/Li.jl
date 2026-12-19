@@ -437,6 +437,36 @@ end
         end
     end
 
+    # Li(n,z) for n < -6 close to the negative real axis, compared to
+    # Li(-m,z) = z P(m,z)/(1 - z)^(m + 1) with the Eulerian polynomials P
+    eulerian = [BigInt[1]]
+    for m in 2:102
+        a = eulerian[end]
+        push!(eulerian, [(k < m - 1 ? (k + 1)*a[k + 1] : big(0)) + (k > 0 ? (m - k)*a[k] : big(0)) for k in 0:(m - 1)])
+    end
+    function li_eulerian(m, z)
+        p = zero(z)
+        for c in reverse(eulerian[m])
+            p = p*z + c
+        end
+        z*p/(1 - z)^(m + 1)
+    end
+    for m in (7, 8, 10, 15, 30, 100), x in (-1e-10, -1e-3, -0.05, -0.3, -0.97, -1.0, -1.1, -4.0, -300.0), y in (1e-200, 1e-20, 1e-9, 1e-5, 1e-3, 0.02), s in (-1, 1)
+        for T in (Float32, Float64, BigFloat)
+            z = Complex{T}(x, s*y*abs(x))
+            iszero(imag(z)) && continue
+            # li, li', li'' with respect to log(z)
+            (l0, l1, l2) = setprecision(() -> [li_eulerian(k, Complex{BigFloat}(z)) for k in (m, m + 1, m + 2)], BigFloat, 1400)
+            T != BigFloat && !(sqrt(floatmin(T)) < abs(l0) && abs(l2) < floatmax(T)/1000) && continue
+            res = PolyLog.li(-m, z)
+            # errors are relative to the value plus its change due to
+            # rounding of z, because Li(-m,z) has zeros at z < 0
+            @test abs(res - l0) <= 32*eps(T)*(abs(l0) + abs(l1))
+            psi = abs(angle(-Complex{BigFloat}(z)))
+            @test abs(imag(res) - imag(l0)) <= 256*eps(T)*(abs(imag(l0)) + psi*(abs(l1) + abs(l2))) + 4*nextfloat(zero(T))
+        end
+    end
+
     # precision for n < -6 and BigFloat on the negative real axis
     setprecision(BigFloat, 256) do
         for n in (-7, -10, -15), x in (-0.3, -1.1, -3.0)

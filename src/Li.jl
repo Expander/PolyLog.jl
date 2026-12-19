@@ -156,18 +156,11 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         if n >= -6 && 4*abs2(one(T) - z) > 1
             return li_rational(n, z)
         end
-        l = clog(z)
-        use_series_pole(n, l) && return li_series_pole(n, l)
-        l2 = abs2(l)
-        if 4*convert(T, pi)^2*abs2(z) < l2
-            li_series_small(n, z, l)
-        elseif l2 < (512/1000*2*convert(T, pi))^2
-            li_series_unity_neg(n, z)
-        else
-            # |z| > 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly
-            # for n < 0
-            oddsgn(n, T)*_li(n, inv(z))
+        if real(z) < -abs(imag(z))
+            q = neg_axis_distance(n, z)
+            q < one(T)/10 && return li_neg_axis(n, z, q)
         end
+        li_neg_order(n, z)
     elseif n == 0
         li0(z)
     elseif n == 1
@@ -228,6 +221,81 @@ end
 
 # returns lim_{x -> ±Inf} Re[Li(n,x)]
 reli_inf(n::Integer, x::Real) = n == 0 ? -one(x) : (n < 0 ? zero(x) : oftype(x, -Inf))
+
+# returns Li(n,z) for n < 0.  The imaginary part is imprecise if z is
+# close to the negative real axis, see li_neg_axis.
+function li_neg_order(n::Integer, z::Complex{T})::Complex{T} where T
+    l = clog(z)
+    use_series_pole(n, l) && return li_series_pole(n, l)
+    l2 = abs2(l)
+    if 4*convert(T, pi)^2*abs2(z) < l2
+        li_series_small(n, z, l)
+    elseif l2 < (512/1000*2*convert(T, pi))^2
+        li_series_unity_neg(n, z)
+    else
+        # |z| > 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly for n < 0
+        oddsgn(n, T)*li_neg_order(n, inv(z))
+    end
+end
+
+# returns q = (1 - n)*|psi|/|c| for z = -r exp(i psi), where
+# c = log(r) + i pi is the distance of log(-r) to the closest pole of
+# Li(n,exp(l)) at l = 0.  For n < 0 the k-th term of the series in
+# li_neg_axis_series is of the order q^k/k! for small k.
+#
+# Returns Inf if c is so large that the closest pole does not dominate.
+# There, li_neg_order uses the Taylor series, which is precise.
+function neg_axis_distance(n::Integer, z::Complex{T})::T where T
+    c = Complex(log(abs(z)), convert(T, pi))
+    use_series_pole(n, c) ? (1 - n)*abs(angle(-z))/abs(c) : convert(T, Inf)
+end
+
+# returns Li(n,z) for n < 0 and z close to the negative real axis, with
+# a precise imaginary part, given q = neg_axis_distance(n, z)
+function li_neg_axis(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
+    li = li_neg_axis_series(n, z, q)
+    isfinite(li) ? li : li_neg_order(n, z)
+end
+
+function li_neg_axis(n::Integer, z::Complex{BigFloat}, q::BigFloat)::Complex{BigFloat}
+    p = precision(BigFloat)
+    if q < exp2(-p/4)
+        li_neg_axis_series(n, z, q) # at most 4 terms
+    else
+        # li_neg_order loses a factor 1/q in the imaginary part
+        guard = 16 - exponent(q)
+        li = setprecision(() -> li_neg_order(n, z), BigFloat, p + guard)
+        li*one(BigFloat) # round to working precision
+    end
+end
+
+# returns Li(n,z) for n < 0 and z = -r exp(i psi) using the Taylor
+# expansion of Li(n,exp(l)) around l = log(-r):
+#
+# Li(n,z) = sum(k=0:Inf, (i psi)^k/k! Li(n-k,-r))
+function li_neg_axis_series(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
+    r = abs(z)
+    psi = angle(-z)
+    re = reli(n, -r)
+    im = psi*reli(n - 1, -r)
+    c = psi      # psi^k/k!
+    bound = q    # upper bound of the k-th term, relative to the 0-th term
+
+    for k in 2:max_n(typeof(n))
+        c *= psi/k
+        bound *= q*(k - n)/((1 - n)*k)
+        # real (imaginary) parts are compared to the 0-th (1-st) term
+        bound < eps(T)/4*(iseven(k) ? one(T) : q) && break
+        term = c*reli(n - k, -r)
+        if iseven(k)
+            re += k % 4 == 0 ? term : -term
+        else
+            im += k % 4 == 1 ? term : -term
+        end
+    end
+
+    Complex(re, im)
+end
 
 # returns Li(n,z) for -6 <= n <= -1 as a rational function:
 #
