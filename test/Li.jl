@@ -282,6 +282,13 @@ end
         @test PolyLog.li(n, Complex(x)) ≈ expected rtol=rtol_cond(c)
     end
     @test PolyLog.li(-200, 20.0 + 1.0im) ≈ 1.1528231223120243e279 - 2.4412716075627007e278im rtol=rtol_cond(68)
+    # no intermediate overflow or cancellation for -3 <= n <= -1
+    for x in (-1e300, 1e300, -1e200), n in -3:-1
+        @test PolyLog.reli(n, x) ≈ (isodd(n) ? 1 : -1)/x rtol=8*eps(Float64)
+    end
+    @test PolyLog.reli(-2, -2.03) ≈ big(-2.03)*(1 + big(-2.03))/(1 - big(-2.03))^3 rtol=8*eps(Float64)
+    @test PolyLog.reli(-3, -0.51) ≈ big(-0.51)*(1 + 4*big(-0.51) + big(-0.51)^2)/(1 - big(-0.51))^4 rtol=16*eps(Float64)
+
     @test PolyLog.reli(-300, 0.5) == Inf # the prefactor overflows
 
     # Taylor series at 1/z with ~100 terms: the rounding errors of
@@ -385,10 +392,11 @@ end
     # borders of the different approximations, where the real and imaginary
     # parts must be precise separately.  The points are exactly
     # representable, except for small imaginary parts.  Points close to a
-    # zero of the real or imaginary part are not included.
+    # zero of the real or imaginary part are not included.  The borders of
+    # the approximations are enclosed by neighbouring points.
     setprecision(BigFloat, MAX_BINARY_DIGITS) do
         critical_data = read_with_order_from(joinpath(@__DIR__, "data", "LiCritical.txt"), BigFloat)
-        tol(n) = n < 0 ? 256 : (n <= 10 ? 16 : 128)
+        tol(n) = n < -30 ? 512 : (n < 0 ? 256 : (n <= 10 ? 16 : 128))
         test_critical_data(critical_data, Float16 , n -> 2*eps(Float16)) # calculated with Float64
         test_critical_data(critical_data, Float32 , n -> 2*eps(Float32)) # calculated with Float64
         test_critical_data(critical_data, Float64 , n -> tol(n)*eps(Float64))

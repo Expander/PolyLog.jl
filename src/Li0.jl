@@ -34,6 +34,16 @@ function _li0(z::Number)
             Complex(x/(1 - x), y/(1 - x)^2)
         end
     else
-        z/(1 - z)
+        li0_ratio(z)
     end
+end
+
+# returns z/(1 - z)
+li0_ratio(x::Number) = x/(1 - x)
+
+# returns z/(1 - z), where Im(1/(1 - z)) = Im(z/(1 - z)) is used, because
+# it is precise also for large |z|
+function li0_ratio(z::Complex)
+    w = inv(1 - z)
+    Complex(real(z*w), imag(w))
 end

@@ -42,6 +42,7 @@ function _reli(n::Integer, x::Real)
     x == -one(x) && return neg_eta(n, typeof(x))
 
     if n < 0
+        n >= -3 && return reli_rational(n, x)
         if x < zero(x)
             l = Complex(log(-x), convert(typeof(x), pi))
             use_series_pole(n, l) && return reli_series_pole(n, l)
@@ -295,6 +296,21 @@ function li_neg_axis_series(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
     end
 
     Complex(re, im)
+end
+
+# returns Li(n,x) for -3 <= n <= -1 and real x as a rational function,
+# see li_rational.  The quotients are ordered such that they do not
+# overflow for large |x|.
+function reli_rational(n::Integer, x::Real)
+    y = inv(1 - x)
+    p = x*y*y # Li(-1,x)
+    if n == -1
+        p
+    elseif n == -2
+        p*((1 + x)*y)
+    else # n == -3
+        p*(1 + 6*p)
+    end
 end
 
 # returns Li(n,z) for -6 <= n <= -1 as a rational function:

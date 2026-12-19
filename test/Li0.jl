@@ -66,4 +66,10 @@
     # test value that causes overflow if squared
     @test PolyLog.li0(1e300 + 1im) ≈ -1.0 rtol=eps(Float64)
     @test PolyLog.li0(1.0 + 1e300im) ≈ -1.0 rtol=eps(Float64)
+
+    # the imaginary part must be precise for large |z|
+    for T in (Float64, BigFloat), z in (1e10 + 1im, -1e10 + 3e9im, 1e100 - 2e100im, 1e150 + 1im)
+        expected = setprecision(() -> imag(z)/abs2(1 - Complex{BigFloat}(z)), BigFloat, 1400)
+        @test imag(PolyLog.li0(Complex{T}(z))) ≈ expected rtol=8*eps(T)
+    end
 end
