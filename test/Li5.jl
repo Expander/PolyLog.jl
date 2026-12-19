@@ -62,4 +62,14 @@
         @test PolyLog.li5(z) ≈ expected rtol=eps(Float32)
         @test imag(PolyLog.li5(z)) ≈ imag(expected) rtol=eps(Float32)
     end
+
+    # the small imaginary part must be precise on and close to the branch cut
+    for x in (1.5, 2.6, 2.72, 2.8, 3.1, 4.2, 10.0, 1e3), y in (0.0, -0.0, 1e-20, -1e-20, 1e-3, -1e-3)
+        z = Complex(x, y)
+        # on the branch cut the value below the cut is returned
+        zb = Complex(big(x), iszero(y) ? -big(1e-200) : big(y))
+        expected = setprecision(() -> PolyLog.li(5, zb), BigFloat, 400)
+        @test PolyLog.li5(z) ≈ expected rtol=8*eps(Float64)
+        @test imag(PolyLog.li5(z)) ≈ imag(expected) rtol=16*eps(Float64)
+    end
 end

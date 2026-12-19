@@ -103,6 +103,12 @@ function li5_approx(z::ComplexF64)::ComplexF64
 
         (u, rest) = if real(u) <= 0.0 # |z| <= 1
             (_li1(z), 0.0 + 0.0im)
+        elseif real(z) > 0.0 # |z| > 1
+            # inversion formula in terms of u = log(z), where only the
+            # last term is discontinuous on the branch cut
+            u2 = u*u
+            jump = copysign(pi/24, imag(z))*u2*u2
+            (_li1(inv(z)), u*(2*ZETA4_F64 + u2*(1/3*ZETA2_F64 - 1/120*u2)) + jump*im)
         else # |z| > 1
             # angle(-z) is precise for z close to the negative real axis
             lmz = Complex(real(u), angle(-z)) # log(-z)
