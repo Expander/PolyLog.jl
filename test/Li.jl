@@ -196,6 +196,70 @@ end
         @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
     end
 
+    # n < 0 and small |z|: both sides of the limits in li_series_small
+    for (n, x, expected, c) in (
+        (  -8, 0.1 , 22.160437957632134    ,  4),
+        ( -20, 0.1 , 6.019981468157481e10  , 10),
+        ( -20, 0.04, 5.300732656889899e7   ,  7),
+        ( -50, 0.2 , 8.763735678878014e53  , 32),
+        (-150, 0.2 , 3.540666808552989e231 , 94),
+    )
+        @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
+        @test PolyLog.reli(n, inv(x)) ≈ (isodd(n) ? expected : -expected) rtol=rtol_cond(c)
+    end
+    # close to the real axis Im(Li(n,z)) must be precise, too
+    for (n, z, expected, c) in (
+        (-30, 0.1 + 1e-20im, 1.5666562847468002e21 + 2109.209556464197im    , 14),
+        (-50, 0.1 + 1e-20im, 1.0234691319940928e46 + 2.2668836817590615e28im, 23),
+        (-50, 0.2 + 1e-8im , 8.763735678867145e53  + 1.3885298593054579e48im, 32),
+    )
+        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=rtol_cond(c)
+        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=rtol_cond(c)
+    end
+
+    # n < 0 and x < 0: Li(n,x) oscillates for large -n, so it is precise
+    # only if the phase of the prefactor is precise
+    for (n, x, expected, c) in (
+        (  -5,    -0.8          , -0.22433346316900654   ,  1),
+        ( -61,    -0.25         , -4.949518201913336e50  , 20),
+        (-101,    -3.0          ,  9.946189771245033e106 ,  3),
+        (-198, -12329.5793117369, -5.4045111292409615e171,  2),
+        (-200,   -50.0          ,  1.5544150387442439e234,  1),
+        (-200,    -0.02         , -1.5544150387442439e234,  1),
+        (-300,    -1e6          ,  4.183340455279943e267 ,  2),
+    )
+        @test PolyLog.reli(n, x) ≈ expected rtol=4*eps(Float64)*c
+    end
+    # n < 0 and z close to the negative real axis
+    # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
+    for (n, z, expected, c) in (
+        (  -5,     -0.8           + 1e-10im, -0.22433346316900654   + 2.7891148782273097e-11im,  1),
+        ( -30,     -2.0           + 0.5im  ,  4.8213407221799526e17 - 1.2648685180079853e17im , 11),
+        ( -61,     -0.25          - 1e-10im, -4.949518201913336e50  - 3.84108410126969e42im   , 20),
+        (-101,     -3.0           + 1e-3im ,  9.946679373096814e106 + 9.66086424845917e103im  ,  3),
+        (-127,     -0.5           + 1e-5im , -5.91490049991093e148  - 1.3688341977403445e145im, 12),
+        (-198, -12329.5793117369  + 1e-6im , -5.4045111292409615e171 - 5.376761697902558e161im,  2),
+        (-200,    -50.0           - 0.1im  ,  1.559616387141489e234 + 2.781320818975631e231im ,  4),
+        (-200,     -0.02          + 1e-5im , -1.5547400244634269e234 - 7.486107833705206e230im,  2),
+    )
+        @test PolyLog.li(n, z) ≈ expected rtol=4*eps(Float64)*c
+        @test PolyLog.li(n, conj(z)) == conj(PolyLog.li(n, z))
+    end
+    # generic method for other floating point types
+    @test PolyLog.li(-5, big(-0.8) + big(1e-10)*im) ≈ PolyLog.li(-5, -0.8 + 1e-10im) rtol=4*eps(Float64)
+
+    # prefactor m!/(-l)^(m+1) with l = L + i pi
+    for m in (4, 50, 200, 1000, 3000), L in (-2.0, 0.1, 10.0)
+        (p, dp, e) = PolyLog.pole_prefactor_precise(m, Complex(L, Float64(pi)), PolyLog.pi_err(Float64))
+        expected = factorial(big(m))*inv(-Complex(BigFloat(L), BigFloat(pi)))^(m + 1)
+        @test (Complex{BigFloat}(p) + dp)*BigFloat(2)^e ≈ expected rtol=4*eps(Float64)
+    end
+    # n! >> floatmax, see fac_scaled
+    for m in (0, 10, 170, 171, 250, 1000)
+        (f, e) = PolyLog.fac_scaled(m)
+        @test ldexp(BigFloat(f), e) ≈ factorial(big(m)) rtol=4*eps(Float64)
+    end
+
     # n < 0 and |z| >> 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) avoids cancellations
     # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
     for (n, z, expected, c) in (
@@ -265,6 +329,11 @@ end
     @test PolyLog.li(179, -1e43 + 0im) ≈ -9.9999999999885495e42 rtol=1e-14
     @test PolyLog.reli(179, -1e43) ≈ -9.9999999999885495e42 rtol=1e-14
     @test PolyLog.reli(179, 1e43) ≈ 1.0000000000008758e43 rtol=1e-14
+
+    # -n must not overflow for small integer types
+    @test PolyLog.reli(Int8(-128), -0.5) ≈ 6.8441712706018885e149 rtol=rtol_cond(156)
+    @test PolyLog.reli(Int8(-128), 0.5) == PolyLog.reli(-128, 0.5)
+    @test PolyLog.li(Int8(-128), -0.5 + 0.1im) == PolyLog.li(-128, -0.5 + 0.1im)
 
     # unsigned n must not wrap around in n - j
     for TN in (UInt8, UInt16, UInt32, UInt64, UInt128)
