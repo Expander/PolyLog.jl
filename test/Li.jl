@@ -404,6 +404,54 @@ end
         @test imag(setprecision(() -> PolyLog.li(n, Complex(big(x), big(y))), BigFloat, 256)) ≈ expected rtol=2e-14
     end
 
+    # the imaginary part must be precise on both sides of the branch cut:
+    # Im(Li(n,x+iy)) = y Li(n-1,x)/x +- pi log(x)^(n-1)/(n-1)! for y -> 0
+    for n in (5, 6, 7, 8, 9, 10, 15, 20, 30, 100), x in (1.001, 1.1, 1.35, 1.5, 3.0, 9.0, 20.0, 1e4), y in (1e-3, 1e-10, 1e-18, 1e-40), s in (-1, 1)
+        z = Complex(x, s*y)
+        expected = setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 400)
+        @test PolyLog.li(n, z) ≈ expected rtol=16*eps(Float64)
+        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=64*eps(Float64)
+        if y < 1e-10
+            im_cut = setprecision(() -> s*pi*log(big(x))^(n - 1)/factorial(big(n - 1)) + s*big(y)*PolyLog.reli(n - 1, big(x))/x, BigFloat, 400)
+            @test imag(expected) ≈ im_cut rtol=1e-15
+        end
+    end
+
+    # Li(n,z) for small -n is a rational function
+    for T in (Float32, Float64, BigFloat)
+        for z in (Complex(-0.3, 1e-25), Complex(-0.9, -1e-25), Complex(-1.5, 1e-25), Complex(-20.0, -1e-25), 0.2 - 0.3im,
+                  0.6 + 0.8im, 0.8 - 0.6im, -0.6 + 0.8im, cis(1.0), cis(2.0), cis(-3.0), 0.5 + 0.01im, 1.5 - 0.01im, 1.0 + 0.5im, 3.0 + 4.0im, -50.0 + 1.0im)
+            zT = Complex{T}(z)
+            zb = Complex{BigFloat}(zT)
+            for (n, f) in ((-1, z -> z/(1 - z)^2), (-2, z -> z*(1 + z)/(1 - z)^3), (-3, z -> z*(1 + 4*z + z^2)/(1 - z)^4),
+                           (-4, z -> z*(1 + 11*z + 11*z^2 + z^3)/(1 - z)^5),
+                           (-5, z -> z*(1 + 26*z + 66*z^2 + 26*z^3 + z^4)/(1 - z)^6),
+                           (-6, z -> z*(1 + 57*z + 302*z^2 + 302*z^3 + 57*z^4 + z^5)/(1 - z)^7))
+                expected = setprecision(() -> f(zb), BigFloat, 600)
+                @test PolyLog.li(n, zT) ≈ expected rtol=512*eps(T)
+                # for |z| ~ 1 the imaginary part may vanish
+                if abs(abs(zb) - 1) > 0.05
+                    @test imag(PolyLog.li(n, zT)) ≈ imag(expected) rtol=1024*eps(T)
+                end
+            end
+        end
+    end
+
+    # precision for n < -6 and BigFloat on the negative real axis
+    setprecision(BigFloat, 256) do
+        for n in (-7, -10, -15), x in (-0.3, -1.1, -3.0)
+            expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
+            @test PolyLog.reli(n, big(x)) ≈ expected rtol=1e-70
+        end
+    end
+
+    # r + dr = 2 pi - t
+    for t in (1.6, 2.5, 3.1415, Float64(pi), big(2.5))
+        (r, dr) = PolyLog.twopi_minus(t)
+        @test typeof(r) == typeof(dr) == typeof(t)
+        @test abs(big(r) + big(dr) - (2*big(pi) - t)) <= eps(typeof(t))^2 + 8*eps(BigFloat)
+    end
+
     # -n must not overflow for small integer types
     @test PolyLog.reli(Int8(-128), -0.5) ≈ 6.8441712706018885e149 rtol=rtol_cond(156)
     @test PolyLog.reli(Int8(-128), 0.5) == PolyLog.reli(-128, 0.5)

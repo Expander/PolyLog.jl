@@ -76,7 +76,7 @@ function _reli(n::Integer, x::Real)
         elseif x < one(x)
             (x, zero(x), one(x))
         else # x > one(x)
-            (inv(x), real(li_rem(n, Complex(x))), oddsgn(n, typeof(x)))
+            (inv(x), inv_rem_pos(n, log(x), typeof(x)), oddsgn(n, typeof(x)))
         end
 
         li = if x > 3/4 && is_taylor_slow(n, x, 1)
@@ -153,6 +153,9 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     end
 
     if n < 0
+        if n >= -6 && 4*abs2(one(T) - z) > 1
+            return li_rational(n, z)
+        end
         l = clog(z)
         use_series_pole(n, l) && return li_series_pole(n, l)
         l2 = abs2(l)
@@ -226,11 +229,50 @@ end
 # returns lim_{x -> ±Inf} Re[Li(n,x)]
 reli_inf(n::Integer, x::Real) = n == 0 ? -one(x) : (n < 0 ? zero(x) : oftype(x, -Inf))
 
+# returns Li(n,z) for -6 <= n <= -1 as a rational function:
+#
+# Li(-m,z) = z P(m,z)/(1 - z)^(m + 1)
+#
+# where P(m,z) are the Eulerian polynomials.  In contrast to the series
+# expansions, the imaginary part is precise for z close to the negative
+# real axis.  Must not be used for z ~ 1, where 1 - 1/z is imprecise.
+function li_rational(n::Integer, z::Complex{T})::Complex{T} where T
+    # Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly for n < 0
+    (z, sgn) = abs2(z) > one(T) ? (inv(z), oddsgn(n, T)) : (z, one(T))
+    p = if n == -1
+        one(z)
+    elseif n == -2
+        1 + z
+    elseif n == -3
+        1 + z*(4 + z)
+    elseif n == -4
+        (1 + z)*(1 + z*(10 + z))
+    elseif n == -5
+        1 + z*(26 + z*(66 + z*(26 + z)))
+    else # n == -6
+        (1 + z)*(1 + z*(56 + z*(246 + z*(56 + z))))
+    end
+    sgn*z*p*inv(one(T) - z)^Int(1 - n)
+end
+
 # returns r.h.s. of inversion formula for complex z:
 #
 # Li(n,-z) + (-1)^n Li(n,-1/z)
 #    = -log(n,z)^n/n! + 2 sum(r=1:(n÷2), log(z)^(n-2r)/(n-2r)! Li(2r,-1))
-li_rem(n::Integer, z::Complex{T}) where T = inv_rem(n, clog(-z), T)
+#
+# For Re(z) > 0 the formula is expressed in terms of log(z), see
+# inv_rem_pos.  There, only one term is discontinuous on the branch cut,
+# such that the imaginary part is precise for z close to the cut.
+function li_rem(n::Integer, z::Complex{T}) where T
+    if real(z) > zero(T)
+        l = log(z)
+        jump = convert(T, pi)*pow_inv_fac(l, n - 1, T)
+        rem = inv_rem_pos(n, l, T)
+        signbit(imag(z)) ? rem - jump*im : rem + jump*im
+    else
+        inv_rem(n, clog(-z), T)
+    end
+end
 
 # returns r.h.s. of inversion formula for real x < -1:
 #
@@ -241,17 +283,30 @@ reli_rem(n::Integer, x::Real) = inv_rem(n, log(-x), typeof(x))
 # returns r.h.s. of inversion formula, given l = log(-z):
 #
 # -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! Li(n-j,-1))
+inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T = inv_rem_sum(neg_eta, n, l, T)
+
+# returns the continuous part of the r.h.s. of the inversion formula,
+# given l = log(z):
+#
+# Li(n,z) + (-1)^n Li(n,1/z)
+#    = -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! zeta(n-j))
+#      +- i pi l^(n-1)/(n-1)!
+#
+# where the upper (lower) sign is for z above (below) the branch cut
+inv_rem_pos(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T = inv_rem_sum(zeta, n, l, T)
+
+# returns -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! f(n-j))
 #
 # The powers l^j/j! are accumulated incrementally, such that no
 # intermediate l^j or j! overflows.
-function inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T
+function inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F, T}
     l2 = l*l
     (j0, q) = iseven(n) ? (0, one(l)) : (1, l) # q collects l^j/j!
     sum = zero(l)
 
     for j in j0:2:(n - 2)
         old_sum = sum
-        sum += neg_eta(n - j, T)*q
+        sum += f(n - j, T)*q
         # for j > |l| the terms decrease monotonically
         j > abs(l) && sum == old_sum && return 2*sum
         q *= l2/(T(j + 1)*T(j + 2))
@@ -285,7 +340,12 @@ function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
         p *= l/j
         old_sum = sum;
         sum += zeta(n - j, T)*p
-        sum == old_sum && break
+        if sum == old_sum
+            # Among the remaining terms only the one with log(-l) may
+            # contribute, because Im[log(-l)] is not small if z is close
+            # to the branch cut.
+            return sum - log_minus(l)*pow_inv_fac(l, n - 1, T)
+        end
     end
 
     p *= l/(n - 1)
