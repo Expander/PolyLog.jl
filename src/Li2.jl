@@ -52,15 +52,6 @@ end
 
 # series expansion of Li2(z) for |z| <= 1 and Re(z) <= 0.5
 # in terms of u = -log(1-z)
-function li2_approx(u::ComplexF32)::ComplexF32
-    B = (-1.0f0/4, 1.0f0/36, -1.0f0/3600, 1.0f0/211680)
-    u2 = u*u
-    u + u2*(B[1] + u*(B[2] + u2*(B[3] + u2*B[4])))
-end
-
-
-# series expansion of Li2(z) for |z| <= 1 and Re(z) <= 0.5
-# in terms of u = -log(1-z)
 function li2_approx(u::ComplexF64)::ComplexF64
     B = (
         - 1.0/4,
@@ -91,50 +82,25 @@ end
 
 
 # series expansion of Li2(z) for |z| <= 1 and Re(z) <= 0.5
-function li2_approx(z::Complex{T})::Complex{T} where T
-    if abs2(z) < (99/100)^2
-        li2_approx_taylor(z)
-    else
-        li2_approx_unity(-clog1p(-z))
-    end
-end
-
-
-# Taylor series expansion of Li2(z) for |z| < 1
-function li2_approx_taylor(z::Complex{T})::Complex{T} where T
-    sum = z
-    zn = z*z
-
-    for k in 2:typemax(Int64)
-        term = zn/convert(T, k)^2
-        !isfinite(term) && break
-        old_sum = sum
-        sum += term
-        sum == old_sum && break
-        zn *= z
-    end
-
-    sum
-end
-
-
-# series expansion of Li2(z) for |z| <= 1 and Re(z) <= 0.5
-# in terms of u = -log(1-z)
-function li2_approx_unity(u::Complex{T})::Complex{T} where T
+# in terms of u = -log(1-z) for other complex types, e.g. Complex{BigFloat}:
+#
+# Li2(z) = u - u^2/4 + sum(n=1:Inf, B(2n)/(2n)! u^(2n+1)/(2n+1)),
+#
+# where B(2n) are the Bernoulli numbers
+function li2_approx(u::Complex{T})::Complex{T} where T
     u2 = u*u
-    c0 = inv(4*convert(T, pi)^2)
-    p = u2*c0^2
-    sum = one(T)/72
+    p = u*u2 # u^(2n+1)
+    sum = zero(u)
 
-    for n in 2:typemax(Int64)
+    for n in 1:typemax(Int64)
+        c = bernoulli_ratio(n)
         old_sum = sum
-        sgn = iseven(n) ? -1 : 1
-        sum += sgn*p/(2*n + 1)*zeta(2*n, T)
+        sum += p*(T(numerator(c))/(T(denominator(c))*(2*n + 1)))
         sum == old_sum && break
-        p *= u2*c0
+        p *= u2
     end
 
-    u + u2*(-one(T)/4 + 2*u*sum)
+    u - u2/4 + sum
 end
 
 
@@ -235,44 +201,8 @@ li2(z::Real) = li2(Complex(z))
 
 _li2(z::ComplexF16) = oftype(z, _li2(ComplexF32(z)))
 
-# overload for complex types for which li2_approx uses pre-computed Bernoulli numbers
-function _li2(z::Complex{T})::Complex{T} where {T<:Union{Float32, Float64}}
-    isnan(z) && return oftype(z, NaN)
-    isinf(z) && return oftype(z, -Inf)
+_li2(z::ComplexF32) = oftype(z, _li2(ComplexF64(z)))
 
-    rz, iz = reim(z)
-
-    if iszero(iz)
-        if rz <= one(T)
-            Complex(reli2(rz), iz)
-        else # Re(z) > 1
-            Complex(reli2(rz), -convert(T, pi)*log(rz))
-        end
-    else
-        nz = abs2(z)
-
-        if nz < eps(T)
-            z*(one(T) + one(T)/4*z)
-        else
-            if rz <= one(T)/2
-                if nz > one(T)
-                    -li2_approx(-clog1p(-inv(z))) - one(T)/2*clog(-z)^2 - zeta2(T)
-                else # |z|^2 <= 1
-                    li2_approx(-clog1p(-z))
-                end
-            else # Re(z) > 1/2
-                if nz/2 <= rz # avoids overflow of 2*rz
-                    l = -clog(z)
-                    -li2_approx(l) + l*clog1p(-z) + zeta2(T)
-                else # |z|^2 > 2*Re(z)
-                    -li2_approx(-clog1p(-inv(z))) - one(T)/2*clog(-z)^2 - zeta2(T)
-                end
-            end
-        end
-    end
-end
-
-# overload for other complex types, e.g. Complex{BigFloat}
 function _li2(z::Complex{T})::Complex{T} where T
     isnan(z) && return oftype(z, NaN)
     isinf(z) && return oftype(z, -Inf)
@@ -290,20 +220,13 @@ function _li2(z::Complex{T})::Complex{T} where T
 
         if nz < eps(T)
             z*(one(T) + one(T)/4*z)
-        else
-            if rz <= one(T)/2
-                if nz > one(T)
-                    -li2_approx(inv(z)) - one(T)/2*clog(-z)^2 - zeta2(T)
-                else # |z|^2 <= 1
-                    li2_approx(z)
-                end
-            else # Re(z) > 1/2
-                if nz/2 <= rz # avoids overflow of 2*rz
-                    -li2_approx(one(T) - z) - clog(z)*clog1p(-z) + zeta2(T)
-                else # |z|^2 > 2*Re(z)
-                    -li2_approx(inv(z)) - one(T)/2*clog(-z)^2 - zeta2(T)
-                end
-            end
+        elseif rz <= one(T)/2 && nz <= one(T)
+            li2_approx(_li1(z))
+        elseif rz > one(T)/2 && nz/2 <= rz # avoids overflow of 2*rz
+            l = -clog(z)
+            -li2_approx(l) - l*_li1(z) + zeta2(T)
+        else # |z| > 1 and |z - 1| > 1
+            -li2_approx(_li1(inv(z))) - one(T)/2*clog(-z)^2 - zeta2(T)
         end
     end
 end
