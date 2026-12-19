@@ -54,13 +54,14 @@ end
     end
 
     test_function_on_data(PolyLog.li2  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
-    test_function_on_data(PolyLog.reli2, map(Float64   , real_data), 1e-14, 1e-14)
+    # limited by the rounding of x close to 1, where Li2 has an infinite slope
+    test_function_on_data(PolyLog.reli2, map(Float64   , real_data), 0, 16*eps(Float64))
 
     test_function_on_data(PolyLog.li2  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
-    test_function_on_data(PolyLog.reli2, map(Float32   , real_data), 1e-6, 1e-6)
+    test_function_on_data(PolyLog.reli2, map(Float32   , real_data), 0, 4*eps(Float32))
 
     test_function_on_data(PolyLog.li2  , filter_ComplexF16(map(ComplexF16, cmpl_data)), 1e-2, 1e-2)
-    test_function_on_data(PolyLog.reli2, map(Float16, real_data), 1e-2, 1e-2)
+    test_function_on_data(PolyLog.reli2, map(Float16, real_data), 0, 2*eps(Float16))
 
     test_function_on_data(li2_accel, map(ComplexF64, cmpl_data_less_1), 1e-14, 1e-14)
     test_function_on_data(li2_accel, map(Float64   , real_data_less_1), 1e-14, 1e-14)
@@ -70,6 +71,29 @@ end
 
     test_function_on_data(li2_accel, filter_ComplexF16(map(ComplexF16, cmpl_data_less_1)), 1e-2, 1e-2)
     test_function_on_data(li2_accel, map(Float16, real_data_less_1), 1e-2, 1e-2)
+
+    # reli2 in all intervals with different approximations
+    for (x, ref) in ((-5.0  , -2.7492791260608085    ),
+                     (-1.5  , -1.1473806603755707    ),
+                     (-0.9  , -0.7521631792172616    ),
+                     (-0.7  , -0.6051584023377052    ),
+                     (-0.5  , -0.4484142069236462    ),
+                     (-0.3  , -0.2800743337595829    ),
+                     (-0.1  , -0.09760523522932159   ),
+                     (-0.001, -0.0009997501110486512 ),
+                     ( 0.001,  0.001000250111173651  ),
+                     ( 0.1  ,  0.10261779109939113   ),
+                     ( 0.25 ,  0.2676526390827326    ),
+                     ( 0.4  ,  0.4492829744712817    ),
+                     ( 0.49 ,  0.5684384438966669    ),
+                     ( 0.51 ,  0.5961653613779507    ),
+                     ( 0.6  ,  0.7275863077163334    ),
+                     ( 0.7  ,  0.8893776242860386    ),
+                     ( 1.5  ,  2.37439527027248      ),
+                     ( 1.9  ,  2.4647233024895914    ))
+        @test PolyLog.reli2(x) ≈ ref rtol=2*eps(Float64)
+        @test PolyLog.reli2(Float32(x)) ≈ PolyLog.reli2(big(Float32(x))) rtol=eps(Float32)
+    end
 
     # test signbit for 0.0 and -0.0 arguments
     for T in (Float16, Float32, Float64, BigFloat)

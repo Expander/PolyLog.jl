@@ -1,46 +1,33 @@
-# rational function approximation of Re[Li2(x)] for x in [0, 1/2]
-function reli2_approx(x::Float32)::Float32
-    cp = (1.00000020f0, -0.780790946f0, 0.0648256871f0)
-    cq = (1.00000000f0, -1.03077545f0, 0.211216710f0)
-
-    x2 = x*x
-
-    p = cp[1] + x * cp[2] + x2 * cp[3]
-    q = cq[1] + x * cq[2] + x2 * cq[3]
-
-    x*p/q
-end
-
-
-# rational function approximation of Re[Li2(x)] for x in [0, 1/2]
+# approximation of Re[Li2(x)] for x in [0, 1/2]
+#
+# Li2(x) = x + x^2/4 + x^3 r(x),
+#
+# where r(x) = sum(k=0:Inf, x^k/(k+3)^2) is approximated by a minimax
+# rational function in t = x - 1/4 (relative error < 1e-16).  Rounding
+# errors of r(x) are suppressed by x^3 r(x)/Li2(x) < 1/25.
 function reli2_approx(x::Float64)::Float64
     cp = (
-        0.9999999999999999502e+0,
-       -2.6883926818565423430e+0,
-        2.6477222699473109692e+0,
-       -1.1538559607887416355e+0,
-        2.0886077795020607837e-1,
-       -1.0859777134152463084e-2
+        1.2976890129488684703e-01, -4.1684619639932891469e-01,
+        4.7160167378154774774e-01, -2.1885744569765170665e-01,
+        3.4423734409183559961e-02, -1.2129938270977557763e-04,
+       -7.3386712860088045758e-06
     )
     cq = (
-        1.0000000000000000000e+0,
-       -2.9383926818565635485e+0,
-        3.2712093293018635389e+0,
-       -1.7076702173954289421e+0,
-        4.1596017228400603836e-1,
-       -3.9801343754084482956e-2,
-        8.2743668974466659035e-4
+        1.0000000000000000000e+00, -3.9010111318292423053e+00,
+        5.7668291594914818607e+00, -3.9881452935062684472e+00,
+        1.2678735917089531288e+00, -1.4446171885217826361e-01
     )
 
-    x2 = x*x
-    x4 = x2*x2
+    t = x - 0.25
+    t2 = t*t
+    t4 = t2*t2
 
-    p = cp[1] + x * cp[2] + x2 * (cp[3] + x * cp[4]) +
-        x4 * (cp[5] + x * cp[6])
-    q = cq[1] + x * cq[2] + x2 * (cq[3] + x * cq[4]) +
-        x4 * (cq[5] + x * cq[6] + x2 * cq[7])
+    p = cp[1] + t * cp[2] + t2 * (cp[3] + t * cp[4]) +
+        t4 * (cp[5] + t * cp[6] + t2 * cp[7])
+    q = cq[1] + t * cq[2] + t2 * (cq[3] + t * cq[4]) +
+        t4 * (cq[5] + t * cq[6])
 
-    x*p/q
+    x + x*x*(1/4 + x*(p/q))
 end
 
 
@@ -177,6 +164,8 @@ julia> reli2(BigFloat("1.0"))
 reli2(x::Real) = _reli2(float(x))
 
 _reli2(x::Float16) = oftype(x, _reli2(Float32(x)))
+
+_reli2(x::Float32) = oftype(x, _reli2(Float64(x)))
 
 function _reli2(x::T)::T where T
     isinf(x) && return oftype(x, -Inf)
