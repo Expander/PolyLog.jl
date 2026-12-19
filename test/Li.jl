@@ -5,15 +5,16 @@ end
 
 @testset "li" begin
     nis = (
-        Ni(    -10, 1e-09),
-        Ni(     -9, 1e-10),
-        Ni(     -8, 1e-10),
-        Ni(     -7, 1e-12),
-        Ni(     -6, 1e-12),
-        Ni(     -5, 1e-10),
-        Ni(     -4, 1e-13),
-        Ni(     -3, 1e-13),
-        Ni(     -2, 1e-13),
+        Ni(   -100, 2e-13),
+        Ni(    -10, 2e-14),
+        Ni(     -9, 2e-14),
+        Ni(     -8, 2e-14),
+        Ni(     -7, 2e-14),
+        Ni(     -6, 1e-14),
+        Ni(     -5, 1e-14),
+        Ni(     -4, 1e-14),
+        Ni(     -3, 1e-14),
+        Ni(     -2, 1e-14),
         Ni(     -1, 1e-14),
         Ni(      0, 1e-14),
         Ni(      1, 1e-14),
@@ -48,6 +49,9 @@ end
         setprecision(BigFloat, MAX_BINARY_DIGITS) do
             for T in (Float32, Float64, BigFloat)
                 T == BigFloat && (n < 0 || n > 2) && continue # tests take too long
+                # on the unit circle parts of the result that are zero
+                # overflow, if z is rounded to Float32
+                T == Float32 && n == -100 && continue
                 ep = ni.eps*eps(T)/eps(Float64)
                 for TN in (Int8, Int16, Int32, Int64, Int128)
                     (n > typemax(TN) || n < typemin(TN)) && continue
@@ -179,20 +183,15 @@ end
     # suffers from cancellations
     # (reference values from Taylor series in 4000-bit arithmetic)
     for (n, x, expected, c) in (
-        ( -10, -0.495              , -12.421819403095398    ,   5),
-        ( -10, -2.02               ,  12.42747511909132     ,   5),
         ( -30, -0.495              ,  -4.981076290919366e16 ,  14),
         ( -30, -2.02               ,   4.974367194027685e16 ,  14),
-        (-100, -0.5                ,   6.055831688762091e105, 532),
         (-200, -0.04084238652674522,   9.183985146152863e243,  82))
         @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
         @test PolyLog.li(n, Complex(x)) ≈ expected rtol=rtol_cond(c)
     end
     for (n, z, expected, c) in (
         ( -30,  0.2im       ,  1.2932869905740687e21  - 2.9858021696300547e21im , 14),
-        ( -50,  0.1 - 0.25im,  6.51354760662375e51    + 8.124848131767678e50im  , 29),
-        (-100,  0.2im       , -2.3800286890772222e122 + 1.1255539112582097e122im, 45),
-        (-100, -0.3 + 0.1im ,  1.2967095045329277e109 + 1.5592236336161946e108im, 34))
+        ( -50,  0.1 - 0.25im,  6.51354760662375e51    + 8.124848131767678e50im  , 29))
         @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
     end
 
