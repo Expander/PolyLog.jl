@@ -2,11 +2,12 @@
     cmpl_data = read_from(joinpath(@__DIR__, "data", "Li4.txt"), BigFloat)
     real_data = filter_real(cmpl_data)
 
-    test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
+    test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 0, 16*eps(Float64))
     test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 0, 2*eps(Float64))
     test_function_on_data(x -> real(PolyLog.li4(x)), map(Float64, real_data), 0, 2*eps(Float64))
 
-    test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
+    # some values are subnormal
+    test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 2*nextfloat(0.0f0), 2*eps(Float32))
     test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 0, 2*eps(Float32))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF16, cmpl_data), 1e-2, 1e-2)
@@ -72,4 +73,17 @@
         @test PolyLog.li4(Complex(1.0, x)) == Complex(-Inf, 0.0)
     end
     @test isnan(PolyLog.li4(Complex(NaN, 1.0)))
+
+    # test points around |log(z)| = 1, close to the negative real axis and
+    # close to z = 1
+    for z in (0.54 - 0.84im, 0.5476242553739632 + 0.8918274416577945im, 0.37 + 0.08im, 2.7 - 0.01im,
+              -1.04 - 1e-27im, -0.99 + 1e-20im, -30 + 1e-9im, 1.002 + 1e-8im, 1.00001 - 1e-7im)
+        expected = setprecision(() -> PolyLog.li(4, Complex{BigFloat}(z)), BigFloat, 400)
+        @test PolyLog.li4(z) ≈ expected rtol=16*eps(Float64)
+        @test imag(PolyLog.li4(z)) ≈ imag(expected) rtol=64*eps(Float64)
+        z = ComplexF32(z)
+        expected = setprecision(() -> PolyLog.li(4, Complex{BigFloat}(z)), BigFloat, 400)
+        @test PolyLog.li4(z) ≈ expected rtol=eps(Float32)
+        @test imag(PolyLog.li4(z)) ≈ imag(expected) rtol=eps(Float32)
+    end
 end

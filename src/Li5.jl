@@ -54,23 +54,25 @@ function _li5(z::ComplexF64)::ComplexF64
         return Complex(re, imag(z)) # keep the sign of imag(z)
     end
 
-    li5_approx(z)
+    if iszero(imag(z))
+        # z is on the branch cut: return the value below the cut
+        li5_approx(Complex(real(z), -0.0))
+    else
+        li5_approx(z)
+    end
 end
 
 # returns Li5(z) for finite z not equal to 0 or 1
 function li5_approx(z::ComplexF64)::ComplexF64
-    nz::Float64  = abs(z)
-    pz::Float64  = angle(z)
-    lnz::Float64 = log(nz)
+    u = log(z)
 
-    if lnz*lnz + pz*pz < 1.0 # |log(z)| < 1
+    if abs2(u) < 1.0
         C = (
             -1.1574074074074074e-04, 2.0667989417989418e-07,
             -1.0935444136502338e-09, 8.6986487449450412e-12,
             -8.6899587861588824e-14, 1.0081254080218813e-15
         )
 
-        u  = lnz + pz*im
         u2 = u*u
         u4 = u2*u2
         u8 = u4*u4
@@ -95,16 +97,17 @@ function li5_approx(z::ComplexF64)::ComplexF64
            -8.0846898171909830e-11, -7.2387648587737207e-12,
             1.9439760115173968e-12,  1.0256978405977236e-13,
            -4.6180551009884830e-14, -1.1535857196470580e-15,
-            1.0903545401333394e-15
+            1.0903545401333394e-15,  2.3148136317292527e-18,
+           -2.5669917043265290e-17
         )
 
-        (u, rest) = if nz <= 1.0
-            (-clog1p(-z), 0.0 + 0.0im)
-        else # nz > 1.0
-            arg = pz > 0.0 ? pz - pi : pz + pi
-            lmz = lnz + arg*im # clog(z)
+        (u, rest) = if real(u) <= 0.0 # |z| <= 1
+            (_li1(z), 0.0 + 0.0im)
+        else # |z| > 1
+            # angle(-z) is precise for z close to the negative real axis
+            lmz = Complex(real(u), angle(-z)) # log(-z)
             lmz2 = lmz*lmz
-            (-clog1p(-inv(z)), lmz*(-7/4*ZETA4_F64 - lmz2*(1/6*ZETA2_F64 + 1/120*lmz2)))
+            (_li1(inv(z)), lmz*(-7/4*ZETA4_F64 - lmz2*(1/6*ZETA2_F64 + 1/120*lmz2)))
         end
 
         u2 = u*u
@@ -117,6 +120,6 @@ function li5_approx(z::ComplexF64)::ComplexF64
         u4*(B[4] + u*B[5] + u2*(B[6] + u*B[7])) +
         u8*(B[8] + u*B[9] + u2*(B[10] + u*B[11]) +
             u4*(B[12] + u*B[13] + u2*(B[14] + u*B[15]))) +
-        u8*u8*(B[16] + u*B[17] + u2*(B[18] + u*B[19]))
+        u8*u8*(B[16] + u*B[17] + u2*(B[18] + u*B[19] + u2*(B[20] + u*B[21])))
     end
 end

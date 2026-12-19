@@ -389,8 +389,7 @@ end
     # Im(Li(n,x+iy)) = y Li(n-1,x)/x for y -> 0
     for n in 3:30, x in (-0.6, -0.8, -1.0, -1.04, -1.3, -1.6, -5.0), y in (1e-27, -1e-27)
         expected = y*PolyLog.reli(n - 1, x)/x
-        # li4, li5 and li6 are not yet precise here
-        n in 4:6 || @test imag(PolyLog.li(n, Complex(x, y))) ≈ expected rtol=2e-14
+        @test imag(PolyLog.li(n, Complex(x, y))) ≈ expected rtol=2e-14
         @test imag(setprecision(() -> PolyLog.li(n, Complex(big(x), big(y))), BigFloat, 256)) ≈ expected rtol=2e-14
     end
 
