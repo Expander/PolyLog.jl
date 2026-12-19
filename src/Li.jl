@@ -44,16 +44,17 @@ function _reli(n::Integer, x::Real)
     if n < 0
         if x < zero(x)
             l = Complex(log(-x), convert(typeof(x), pi))
-            use_series_pole(n, l) && return real(li_series_pole(n, l))
+            use_series_pole(n, l) && return reli_series_pole(n, l)
         end
         # arXiv:2010.09860
         l2 = ln_sqr(x)
         if (2*pi)^2*x*x < l2
-            li_series_taylor(n, x)
+            li_series_small(n, x, clog(Complex(x)))
         elseif l2 < (512/1000*2*pi)^2
             real(li_series_unity_neg(n, Complex(x)))
         else
-            oddsgn(n, typeof(x))*li_series_taylor(n, inv(x))
+            # Li(n,x) = (-1)^(n+1) Li(n,1/x) holds exactly for n < 0
+            oddsgn(n, typeof(x))*_reli(n, inv(x))
         end
     elseif n == 0
         li0(x)
@@ -145,7 +146,7 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         use_series_pole(n, l) && return li_series_pole(n, l)
         l2 = abs2(l)
         if 4*convert(T, pi)^2*abs2(z) < l2
-            li_series_taylor(n, z)
+            li_series_small(n, z, l)
         elseif l2 < (512/1000*2*convert(T, pi))^2
             li_series_unity_neg(n, z)
         else
@@ -183,7 +184,11 @@ end
 
 # converts an unsigned order n to a signed integer type, such that
 # expressions like n - j do not wrap around
+#
+# Small signed types are widened, such that -n does not overflow for
+# n = typemin(Int8) etc.
 signed_n(n::Integer) = n
+signed_n(n::Union{Int8,Int16,Int32}) = Int(n)
 signed_n(n::Unsigned) = n <= typemax(Int) ? Int(n) : BigInt(n)
 signed_n(n::Bool) = Int(n)
 
@@ -305,10 +310,12 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
 end
 
 # Method of li_series_unity_neg for Float16, Float32 and Float64,
-# where n! and zeta(n - k) overflow for large |n| although Li(n,z)
-# is finite.  The prefactor gamma(1-n) (-ln(z))^(n-1) and the series
-# coefficients are therefore built up incrementally.  The series
-# coefficients are expressed via the functional equation
+# where n! and zeta(n - k) overflow for large |n|.  The prefactor
+# gamma(1-n) (-ln(z))^(n-1) and the series coefficients are therefore
+# built up incrementally, and the whole sum is scaled by 2^(-e), where
+# 2^e is the order of magnitude of the prefactor.  Thus, if Li(n,z)
+# overflows, each of its parts is +-Inf with the correct sign.  The
+# series coefficients are expressed via the functional equation
 #
 # zeta(-s) = 2 (-1)^((s+1)/2) s!/(2pi)^(s+1) zeta(s+1)   (s odd)
 function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:SimpleFloat}
@@ -316,36 +323,25 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
     l = clog(z)
     l2 = l*l
 
-    # prefactor m!/(-l)^(m+1)
-    pre = fac(m, T)*(-l)^(n - 1)
-    if !isfinite(pre)
-        nl = -l
-        pre = inv(nl)
-        for k in 1:m
-            pre *= T(k)/nl
-            !isfinite(pre) && break
-        end
-    end
-
-    sum = pre
+    # prefactor m!/(-l)^(m+1) = 2^e sum
+    (sum, e) = pole_prefactor(m, inv(-l))
 
     if iseven(n)
         kmin = 1
     else
         kmin = 2
-        sum += zeta(n, T)
+        # If zeta(n) overflows, it is negligible: for |l| < 0.512*2pi
+        # it is smaller than the prefactor by a factor 2*0.512^(m+1)
+        zn = zeta(n, T)
+        isfinite(zn) && (sum += ldexp_nz(zn, -e))
     end
 
-    # c = s!/(k! (2pi)^(s+1)) l^k with s = k + m odd
+    # c = 2^(-e) s!/(k! (2pi)^(s+1)) l^k with s = k + m odd
     s = kmin + m
-    twopi = 2*convert(T, pi)
-    c = inv(twopi)
-    for j in 1:s
-        c *= T(j)/twopi
-        !isfinite(c) && break
-    end
-    c = c*(kmin == 1 ? l : l2/2)
+    (cs, es) = fac_twopi(s, T)
+    c = ldexp_nz(cs, es - e)*(kmin == 1 ? l : l2/2)
     sgn = iseven((s + 1)÷2) ? one(T) : -one(T)
+    twopi = 2*convert(T, pi)
     l2twopi2 = l2/(twopi*twopi)
 
     for k in kmin:2:max_n(typeof(n))
@@ -353,6 +349,7 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
         !isfinite(term) && break
         sum_old = sum
         sum += term
+        !isfinite(sum) && break
         ratio = T(s + 1)*T(s + 2)/(T(k + 1)*T(k + 2))*l2twopi2
         # For large |n| the first terms may be negligible compared to
         # the prefactor, but grow later.  Stop only once the terms
@@ -363,8 +360,31 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
         sgn = -sgn
     end
 
-    sum
+    ldexp_complex(sum, e)
 end
+
+# returns (c, e) with 2^e c = s!/(2pi)^(s+1), avoiding an overflow
+function fac_twopi(s::Integer, ::Type{T}) where T
+    twopi = 2*convert(T, pi)
+    f = fac(s, T)
+    p = twopi^(s + 1)
+    isfinite(f) && isfinite(p) && return (f/p, 0)
+    cmax = sqrt(sqrt(floatmax(T)))
+    c = inv(twopi)
+    e = 0
+    for j in 1:s
+        c *= T(j)/twopi
+        if c > cmax
+            ec = exponent(c)
+            c = ldexp(c, -ec)
+            e += ec
+        end
+    end
+    (c, e)
+end
+
+# returns 2^e x, faster than ldexp(x, e) for e = 0
+ldexp_nz(x::Real, e::Integer) = iszero(e) ? x : ldexp(x, e)
 
 # returns true if Li(n,z) for n < 0 should be calculated using
 # li_series_pole, given l = ln(z).  This is the case if the Taylor
@@ -385,6 +405,30 @@ function use_series_pole(n::Integer, l::Complex{T})::Bool where T
     (m + 1)/2*log1p((imag(l)/L)^2) > log(convert(T, 16))
 end
 
+# returns Li(n,z) for n < 0 and small |z|, given l = ln(z), using
+# li_series_taylor or li_series_pole.
+#
+# The terms k^(-n) |z|^k of the Taylor series are maximal at
+# k = -n/|ln(|z|)|, so for large -n many terms contribute and
+# li_series_pole is faster.  It is used only where it is also precise:
+#
+# * |ln(|z|)| <= 3, because its error grows with |ln(|z|)|
+# * k >= 6 for real z, because it suffers from cancellations for small k
+# * k >= 15 for complex z, because for smaller k the imaginary part is
+#   imprecise if z is close to the real axis
+#
+# If the Taylor series overflows, the signs of the partial sum may be
+# wrong, while li_series_pole returns +-Inf with the correct signs.
+function li_series_small(n::Integer, z::ComplexOrReal{T}, l::Complex{T}) where T
+    L = abs(real(l))
+    k = z isa Real ? 6 : 15
+    if !(issimplefloat(T) && L <= 3 && -n >= k*L)
+        s = li_series_taylor(n, z)
+        isfinite(s) && return s
+    end
+    z isa Real ? reli_series_pole(n, l) : li_series_pole(n, l)
+end
+
 # returns Li(n,z) for n < 0, given l = ln(z), from the sum over the
 # residues of the contour integral representation of Li(n,z), see
 # Eq. (13.1) in [D.C. Wood, The Computation of Polylogarithms,
@@ -397,11 +441,79 @@ end
 # S(v) = sum(k=1:Inf, (1 + k v)^(n-1)), see pole_side_sum.
 function li_series_pole(n::Integer, l::Complex{T})::Complex{T} where T
     m = -n # m > 0
+    use_half_sums(m, l) && return li_series_pole_neg(m, l)
     winv = inv(-l)
     (Ps, e) = pole_prefactor(m, winv)
     v = Complex(zero(T), 2*convert(T, pi))*winv
     sum = 1 + pole_side_sum(v, m + 1) + pole_side_sum(-v, m + 1)
     ldexp_complex(Ps*sum, e)
+end
+
+# returns true if z is so close to the negative real axis that the two
+# poles closest to l = ln(z) both contribute significantly to
+# li_series_pole, i.e. if
+#
+# |(l - 2 pi i)/l|^(-m-1) > 1/100   (for Im(l) > 0)
+function use_half_sums(m::Integer, l::Complex{T})::Bool where T
+    t = abs(imag(l))
+    twopi = 2*convert(T, pi)
+    2*t > convert(T, pi) &&
+        (m + 1)*log1p(twopi*(twopi - 2*t)/abs2(l)) < 2*log(convert(T, 100))
+end
+
+# returns Li(-m,z) for m > 0 and z close to the negative real axis,
+# given l = ln(z).  The poles on both sides are summed separately:
+#
+# Li(-m,z) = H(l) + conj(H(conj(2 pi i - l)))   (for Im(l) > 0)
+#
+# see pole_half_sum.  Both sums may be similarly large and oscillate for
+# large m, so the phases of both must be precise.
+function li_series_pole_neg(m::Integer, l::Complex{T})::Complex{T} where T
+    L = real(l)
+    t = abs(imag(l))
+    (t2, dt2) = twopi_minus(t)
+    (h1, e1) = pole_half_sum(m, Complex(L, t), zero(T))
+    (h2, e2) = pole_half_sum(m, Complex(L, t2), dt2)
+    h = ldexp_complex(h1 + ldexp_complex(conj(h2), e2 - e1), e1)
+    imag(l) < zero(T) ? conj(h) : h
+end
+
+# returns Li(n,x) for real x and n < 0, given l = ln(x), see
+# li_series_pole.
+#
+# For x < 0, i.e. l = ln(-x) + i pi, the poles are pairs of complex
+# conjugates, so only one half of them needs to be summed:
+#
+# Li(n,x) = 2 Re(H(l))
+function reli_series_pole(n::Integer, l::Complex{T})::T where T
+    iszero(imag(l)) && return real(li_series_pole(n, l))
+    (h, e) = pole_half_sum(-n, l, pi_err(T))
+    ldexp_nz(2*real(h), e)
+end
+
+# returns (h, e) with 2^e h = H(l + i dt) for Im(l) > 0, where
+#
+# H(l) = m! sum(k=0:Inf, (-l - 2 pi i k)^(-m-1))
+#      = P [1 + S(-v)]
+#
+# with P, v and S(v) defined in li_series_pole.  Since H(l) oscillates
+# for large m, the phase of P must be precise, see
+# pole_prefactor_precise.
+function pole_half_sum(m::Integer, l::Complex{T}, dt::T) where T
+    (Ps, dPs, e) = pole_prefactor_precise(m, l, dt)
+    v = Complex(zero(T), 2*convert(T, pi))*inv(-l)
+    sum = 1 + pole_side_sum(-v, m + 1)
+    (Ps*sum + dPs*sum, e)
+end
+
+# returns pi - T(pi), which is taken into account only for Float64
+pi_err(::Type{T}) where T = T(T == Float64 ? 1.2246467991473532e-16 : 0)
+
+# returns (r, dr) with r + dr = 2 pi - t for pi/2 < t <= pi
+function twopi_minus(t::T) where T
+    twopi = 2*convert(T, pi)
+    r = twopi - t
+    (r, ((twopi - r) - t) + 2*pi_err(T))
 end
 
 # returns S(v) = sum(k=1:Inf, (1 + k v)^(-s)) for s > 1, where
@@ -476,17 +588,102 @@ function pole_prefactor(m::Integer, winv::Complex{T}) where T
     a = max(abs(real(Ps)), abs(imag(Ps)))
     isfinite(a) && a >= floatmin(T) && return (Ps, 0)
 
-    Ps = winv
-    e = 0
+    # m! winv^(m+1) = 2^(ew (m+1)) m! w^(m+1) with winv = 2^ew w and |w| ~ 1
+    ew = exponent(max(abs(real(winv)), abs(imag(winv))))
+    w = ldexp_complex(winv, -ew)
+    # renormalize only if Ps leaves [amin, amax]
+    amax = sqrt(sqrt(floatmax(T)))
+    amin = inv(amax)
+    Ps = w
+    e = ew*(m + 1)
     for k in 1:m
-        Ps *= T(k)*winv
+        Ps *= T(k)*w
         a = max(abs(real(Ps)), abs(imag(Ps)))
-        (iszero(a) || !isfinite(a)) && return (Ps, 0)
-        ea = exponent(a)
-        Ps = ldexp_complex(Ps, -ea)
-        e += ea
+        if !(amin <= a <= amax)
+            (iszero(a) || !isfinite(a)) && return (Ps, e)
+            ea = exponent(a)
+            Ps = ldexp_complex(Ps, -ea)
+            e += ea
+        end
     end
     (Ps, e)
+end
+
+# returns (Ps, dPs, e) with 2^e (Ps + dPs) = m!/(-l - i dt)^(m+1)
+function pole_prefactor_precise(m::Integer, l::Complex{T}, dt::T) where T
+    (Ps, e) = pole_prefactor(m, inv(-l))
+    (Ps, zero(Ps), e)
+end
+
+# Method for Float64, where the rounding errors dPs of Ps and the error
+# dt of Im(l) are taken into account to first order.  Otherwise, the
+# relative error of 1/(-l) would be amplified by a factor m + 1.
+function pole_prefactor_precise(m::Integer, l::Complex{Float64}, dt::Float64)
+    w0 = -l
+    dw0 = Complex(0.0, -dt)
+    # w + dw = 1/(w0 + dw0)
+    w = inv(w0)
+    (p, dp) = mul_err(w, zero(w), w0, dw0)
+    dw = w*((1 - p) - dp)
+
+    # normalize w such that |w| ~ 1
+    ew = exponent(max(abs(real(w)), abs(imag(w))))
+    w = ldexp_complex(w, -ew)
+    dw = ldexp_complex(dw, -ew)
+
+    # p + dp = 2^(-e) (w + dw)^(m+1), by repeated squaring
+    (p, dp, e) = (w, dw, 0)
+    for i in (ndigits(m + 1, base=2) - 2):-1:0
+        (p, dp) = mul_err(p, dp, p, dp)
+        e *= 2
+        isodd((m + 1) >> i) && ((p, dp) = mul_err(p, dp, w, dw))
+        ep = exponent(max(abs(real(p)), abs(imag(p))))
+        if abs(ep) > 256
+            p = ldexp_complex(p, -ep)
+            dp = ldexp_complex(dp, -ep)
+            e += ep
+        end
+    end
+
+    (f, ef) = fac_scaled(m)
+    (f*p, f*dp, e + ef + ew*(m + 1))
+end
+
+# returns (p, dp) with p + dp = (a + da)*(b + db) to first order in
+# the errors, where p = a*b is rounded
+function mul_err(a::Complex{Float64}, da::Complex{Float64}, b::Complex{Float64}, db::Complex{Float64})
+    (re, dre) = mul_add_err(real(a), real(b), -imag(a), imag(b))
+    (im, dim) = mul_add_err(real(a), imag(b), imag(a), real(b))
+    (Complex(re, im), Complex(dre, dim) + (a*db + b*da))
+end
+
+# returns (r, dr) with r + dr = a*b + c*d, where r is rounded
+function mul_add_err(a::Float64, b::Float64, c::Float64, d::Float64)
+    x = a*b
+    y = c*d
+    r = x + y
+    t = r - x
+    (r, ((x - (r - t)) + (y - t)) + (fma(a, b, -x) + fma(c, d, -y)))
+end
+
+# returns (f, e) with 2^e f = m!, avoiding an overflow
+function fac_scaled(m::Integer)
+    f = fac(min(m, 170), Float64)
+    e = exponent(f)
+    f = ldexp(f, -e)
+    df = 0.0 # rounding error of f
+    for k in 171:m
+        g = f*k
+        df = df*k + fma(f, Float64(k), -g)
+        f = g
+        if f > 2.0^256
+            ef = exponent(f)
+            f = ldexp(f, -ef)
+            df = ldexp(df, -ef)
+            e += ef
+        end
+    end
+    (f + df, e)
 end
 
 ldexp_complex(z::Complex, e::Integer) =
