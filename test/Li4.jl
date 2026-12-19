@@ -3,7 +3,7 @@
     real_data = filter_real(cmpl_data)
 
     test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
-    test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 0, 4*eps(Float64))
+    test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 0, 2*eps(Float64))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
     test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 0, 2*eps(Float32))
@@ -76,6 +76,24 @@
                      (2.4 , 2.972368682801035  ))
         @test PolyLog.reli4(x) ≈ ref rtol=2*eps(Float64)
         @test real(PolyLog.li4(x)) ≈ ref rtol=2*eps(Float64)
+    end
+
+    # reli4 for x in [-1, 0.4]
+    for (x, ref) in ((-0.95 , -0.9018562448868572   ),
+                     (-0.7  , -0.6728742689973309   ),
+                     (-0.5  , -0.4857145378306064   ),
+                     (-0.3  , -0.29468009578675625  ),
+                     (-0.1  , -0.09938697032175837  ),
+                     (-0.001, -0.0009999375123417745),
+                     ( 0.001,  0.001000062512349587 ),
+                     ( 0.05 ,  0.050157818136330606 ),
+                     ( 0.1  ,  0.10063775311987117  ),
+                     ( 0.2  ,  0.2026055828608338   ),
+                     ( 0.24 ,  0.2437850704108155   ),
+                     ( 0.3  ,  0.30599453530775617  ),
+                     ( 0.35 ,  0.3582543496625472   ),
+                     ( 0.39 ,  0.40034684825462513  ))
+        @test PolyLog.reli4(x) ≈ ref rtol=eps(Float64)
     end
 
     # test value that causes overflow if squared
