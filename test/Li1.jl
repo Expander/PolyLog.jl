@@ -35,6 +35,16 @@
         @test  signbit(imag(PolyLog.li1(Complex{T}(-0.0, -0.0))))
     end
 
+    # small |x|: 1 - x must not be rounded
+    for T in (Float16, Float32, Float64, BigFloat)
+        for x in (T(0.1), T(1e-3), T(1e-5), eps(T)/8, -eps(T)/8, T(-1e-5), T(-1e-3), T(-0.1))
+            expected = setprecision(() -> -log(1 - big(x)), BigFloat, 1024)
+            @test PolyLog.reli1(x)   ≈ expected rtol=2*eps(T)
+            @test PolyLog.reli(1, x) ≈ expected rtol=2*eps(T)
+            @test PolyLog.li1(x)     ≈ expected rtol=2*eps(T)
+        end
+    end
+
     @test PolyLog.reli1(-1.0) ≈ -log(2.0)
     @test PolyLog.reli1(-1.0f0) ≈ -log(2.0f0)
     @test PolyLog.reli1(Float16(-1.0)) ≈ Float16(-log(2.0))

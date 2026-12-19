@@ -24,7 +24,7 @@ function _reli1(x::Real)
     if x == zero(x)
         x
     elseif x < one(x)
-        -log(one(x) - x)
+        -log1p(-x)
     elseif x == one(x)
         oftype(x, Inf)
     else # x > 1
@@ -70,8 +70,7 @@ li1(z::Complex) = _li1(float(z))
 function _li1(z::Complex)
     if iszero(imag(z)) && real(z) <= one(real(z))
         # keep the sign of imag(z)
-        x = real(z)
-        Complex(iszero(x) ? x : -log1p(-x), imag(z))
+        Complex(_reli1(real(z)), imag(z))
     else
         -clog1p(-z)
     end
