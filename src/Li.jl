@@ -507,8 +507,7 @@ function pole_half_sum(m::Integer, l::Complex{T}, dt::T) where T
 end
 
 # returns pi - T(pi), which is taken into account only for Float64
-pi_err(::Type{T}) where T = zero(T)
-pi_err(::Type{Float64}) = 1.2246467991473532e-16
+pi_err(::Type{T}) where T = T(T == Float64 ? 1.2246467991473532e-16 : 0)
 
 # returns (r, dr) with r + dr = 2 pi - t for pi/2 < t <= pi
 function twopi_minus(t::T) where T

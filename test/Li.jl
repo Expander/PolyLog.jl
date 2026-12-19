@@ -248,6 +248,10 @@ end
     # generic method for other floating point types
     @test PolyLog.li(-5, big(-0.8) + big(1e-10)*im) ≈ PolyLog.li(-5, -0.8 + 1e-10im) rtol=4*eps(Float64)
 
+    # rounding error of pi
+    @test PolyLog.pi_err(Float64) == Float64(big(pi) - Float64(pi))
+    @test PolyLog.pi_err(BigFloat) == 0
+
     # prefactor m!/(-l)^(m+1) with l = L + i pi
     for m in (4, 50, 200, 1000, 3000), L in (-2.0, 0.1, 10.0)
         (p, dp, e) = PolyLog.pole_prefactor_precise(m, Complex(L, Float64(pi)), PolyLog.pi_err(Float64))
