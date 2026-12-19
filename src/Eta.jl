@@ -63,13 +63,13 @@ const MINUS_ETA_NEG = (
 # returns Li(n,-1) = (2^(1 - n) - 1)*zeta(n)
 function neg_eta(n::Integer, ::Type{T})::T where T
     if issimplefloat(T)
-        convert(T, neg_eta_f46(n))
+        convert(T, neg_eta_f64(n))
     else
         neg_eta_big(n)
     end
 end
 
-function neg_eta_f46(n::Integer)::Float64
+function neg_eta_f64(n::Integer)::Float64
     if n < 0
         if iseven(n)
             0.0
