@@ -257,6 +257,12 @@ function _li4(z::ComplexF64)::ComplexF64
 
             (u, rest, sgn) = if real(u) <= 0.0 # |z| <= 1
                 (_li1(z), 0.0 + 0.0im, 1.0)
+            elseif real(z) > 0.0 # |z| > 1
+                # inversion formula in terms of u = log(z), where only the
+                # last term is discontinuous on the branch cut
+                u2 = u*u
+                jump = copysign(pi/6, imag(z))*u*u2
+                (_li1(inv(z)), 2*ZETA4_F64 + u2*(ZETA2_F64 - 1/24*u2) + jump*im, -1.0)
             else # |z| > 1
                 # angle(-z) is precise for z close to the negative real axis
                 lmz = Complex(real(u), angle(-z)) # log(-z)
