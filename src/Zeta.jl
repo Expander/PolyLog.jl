@@ -97,6 +97,23 @@ function zeta_f64(n::Integer)::Float64
 end
 
 function zeta_big(n::Integer)::BigFloat
+    # For larger |n| the calculation of the Bernoulli numbers takes too
+    # long.
+    if n < 0 && isodd(n) && n > -1024
+        zeta_neg_bernoulli(n)
+    else
+        zeta_mpfr(n)
+    end
+end
+
+# returns zeta(n) for odd n < 0 from the cached exact ratios
+# B(2j)/(2j)!, using zeta(1 - 2j) = -B(2j)/(2j)
+function zeta_neg_bernoulli(n::Integer)::BigFloat
+    z = -bernoulli_ratio((1 - n)÷2)*factorial(big(-n))
+    BigFloat(numerator(z))/BigFloat(denominator(z))
+end
+
+function zeta_mpfr(n::Integer)::BigFloat
     x = BigFloat(n)
     z = BigFloat()
     ccall((:mpfr_zeta, libmpfr), Int32, (Ref{BigFloat}, Ref{BigFloat}, Int32), z, x, ROUNDING_MODE[])

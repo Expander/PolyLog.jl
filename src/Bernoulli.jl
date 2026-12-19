@@ -33,25 +33,44 @@ end
 function bernoulli_ratio(j::Integer)::Rational{BigInt}
     j < 1 && throw(DomainError(j, "bernoulli_ratio requires j >= 1"))
     lock(bernoulli_lock()) do
-        j > length(BERNOULLI_RATIOS) && extend_bernoulli_ratios!(BERNOULLI_RATIOS, max(j, 16))
+        # at least double the size, because all tangent numbers are
+        # recalculated
+        len = length(BERNOULLI_RATIOS)
+        j > len && extend_bernoulli_ratios!(BERNOULLI_RATIOS, max(j, 2*len, 16))
         BERNOULLI_RATIOS[j]
     end
 end
 
-# extends c with c[n] = B(2n)/(2n)! up to n = nmax, using
+# extends c with c[j] = B(2j)/(2j)! up to j = nmax, using
 #
-# c[n] = 1/(4^n (2n)!) - sum(j=0:n-1, c[j]/(4^(n-j) (2(n-j)+1)!)),
+# B(2j)/(2j)! = (-1)^(j+1) T(j)/(4^j (4^j - 1) (2j - 1)!)
 #
-# with c[0] = 1, which follows from (x/2) coth(x/2) = sum(n=0:Inf,
-# c[n] x^(2n)) and (x/2) coth(x/2) sinh(x/2)/(x/2) = cosh(x/2)
+# where T(j) are the tangent numbers
 function extend_bernoulli_ratios!(c::Vector{Rational{BigInt}}, nmax::Integer)
-    for n in (length(c) + 1):nmax
-        cn = 1//(big(4)^n*factorial(big(2*n)))
-        cn -= 1//(big(4)^n*factorial(big(2*n + 1))) # j = 0
-        for j in 1:(n - 1)
-            cn -= c[j]//(big(4)^(n - j)*factorial(big(2*(n - j) + 1)))
-        end
-        push!(c, cn)
+    length(c) >= nmax && return c
+    t = tangent_numbers(nmax)
+    for j in (length(c) + 1):nmax
+        p = big(4)^j
+        push!(c, (isodd(j) ? t[j] : -t[j])//(p*(p - 1)*factorial(big(2*j - 1))))
     end
     c
+end
+
+# returns the tangent numbers T(1),...,T(n) for n >= 1, defined by
+# tan(x) = sum(j=1:Inf, T(j) x^(2j-1)/(2j-1)!), using the in-place
+# algorithm from [R.P. Brent, D. Harvey, Fast computation of Bernoulli,
+# Tangent and Secant numbers, arXiv:1108.0286], which needs O(n^2)
+# integer operations
+function tangent_numbers(n::Integer)::Vector{BigInt}
+    t = Vector{BigInt}(undef, n)
+    t[1] = big(1)
+    for k in 2:n
+        t[k] = (k - 1)*t[k - 1]
+    end
+    for k in 2:n
+        for j in k:n
+            t[j] = (j - k)*t[j - 1] + (j - k + 2)*t[j]
+        end
+    end
+    t
 end
