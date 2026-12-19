@@ -80,19 +80,6 @@ end
     test_function_on_data(li2_accel, filter_ComplexF16(map(ComplexF16, cmpl_data_less_1)), 1e-2, 1e-2)
     test_function_on_data(li2_accel, map(Float16, real_data_less_1), 1e-2, 1e-2)
 
-    # li2 close to the borders of the different approximations
-    for z in (cis(big(pi)/3), cis(-big(pi)/3) + big(1e-5), 0.5 + 0.02im, 0.5 - 1.4im, 0.5000001 + 0.9im,
-              0.98*cis(2), 1.001*cis(2), 0.995*cis(-1.3), 0.21 + 0.61im, 2 + 1e-5im, 1 - 1e-9im, -1 + 1e-10im)
-        expected = setprecision(() -> PolyLog.li2(Complex{BigFloat}(z)), BigFloat, 400)
-        res = setprecision(() -> PolyLog.li2(Complex{BigFloat}(z)), BigFloat, 256)
-        @test res ≈ expected rtol=16*big(2.0)^-255
-        for T in (Float16, Float32, Float64)
-            zT = Complex{T}(z)
-            expected = setprecision(() -> PolyLog.li2(Complex{BigFloat}(zT)), BigFloat, 400)
-            @test PolyLog.li2(zT) ≈ expected rtol=8*eps(T)
-        end
-    end
-
     # test signbit for 0.0 and -0.0 arguments
     for T in (Float16, Float32, Float64, BigFloat)
         @test  signbit(PolyLog.reli2(T(-0.0)))

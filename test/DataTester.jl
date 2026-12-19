@@ -30,3 +30,30 @@ function test_function_on_data(fn, data, atol, rtol)
         end
     end
 end
+
+# returns true if x can be converted to type T without overflow or loss
+# of precision due to underflow
+is_normal_in(x, ::Type{T}) where T = iszero(x) || floatmin(T) < abs(x) < floatmax(T)
+is_normal_in(z::Complex, ::Type{T}) where T = is_normal_in(real(z), T) && is_normal_in(imag(z), T)
+
+# compare reli(n, z) and li(n, z) with the data (n, z, Li(n,z)), where
+# the real and imaginary parts are compared separately with the relative
+# tolerance rtol(n)
+function test_critical_data(data, ::Type{T}, rtol) where T
+    for (n, z, expected) in data
+        (is_normal_in(z, T) && is_normal_in(expected, T)) || continue
+        x, y = T(real(z)), T(imag(z))
+        tol = rtol(n)
+
+        # on the real axis the result must not depend on the sign of
+        # zero, except for the sign of a vanishing imaginary part
+        for res in (iszero(y) ? (PolyLog.li(n, Complex(x, y)), PolyLog.li(n, Complex(x, -y))) : (PolyLog.li(n, Complex(x, y)),))
+            @test real(res) ≈ real(expected) rtol=tol
+            @test imag(res) ≈ imag(expected) rtol=tol
+        end
+
+        if iszero(y)
+            @test PolyLog.reli(n, x) ≈ real(expected) rtol=tol
+        end
+    end
+end

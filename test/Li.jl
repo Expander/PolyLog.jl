@@ -379,19 +379,49 @@ end
         for prec in (128, 256)
             @test setprecision(() -> PolyLog.reli(n, x), BigFloat, prec) ≈ expected rtol=16*big(2.0)^(1 - prec)
         end
-        # compare with a different x, because x is rounded to Float64
-        xd = Float64(x)
-        expected = setprecision(() -> PolyLog.reli(n, big(xd)), BigFloat, 400)
-        @test PolyLog.reli(n, xd) ≈ expected rtol=8*eps(Float64)
     end
 
-    # the imaginary part must be precise close to the negative real axis:
-    # Im(Li(n,x+iy)) = y Li(n-1,x)/x for y -> 0
-    for n in 3:30, x in (-0.6, -0.8, -1.0, -1.04, -1.3, -1.6, -5.0), y in (1e-27, -1e-27)
-        expected = y*PolyLog.reli(n - 1, x)/x
-        # li4, li5 and li6 are not yet precise here
-        n in 4:6 || @test imag(PolyLog.li(n, Complex(x, y))) ≈ expected rtol=2e-14
-        @test imag(setprecision(() -> PolyLog.li(n, Complex(big(x), big(y))), BigFloat, 256)) ≈ expected rtol=2e-14
+    # Points close to the branch cut, the negative real axis, z = 1 and the
+    # borders of the different approximations, where the real and imaginary
+    # parts must be precise separately.  The points are exactly
+    # representable, except for small imaginary parts.  Points close to a
+    # zero of the real or imaginary part are not included.
+    setprecision(BigFloat, MAX_BINARY_DIGITS) do
+        critical_data = read_with_order_from(joinpath(@__DIR__, "data", "LiCritical.txt"), BigFloat)
+        tol(n) = n < 0 ? 256 : (n <= 10 ? 16 : 128)
+        test_critical_data(critical_data, Float16 , n -> 2*eps(Float16)) # calculated with Float64
+        test_critical_data(critical_data, Float32 , n -> 2*eps(Float32)) # calculated with Float64
+        test_critical_data(critical_data, Float64 , n -> tol(n)*eps(Float64))
+        test_critical_data(critical_data, BigFloat, n -> tol(n)*eps(BigFloat))
+    end
+
+    # tiny imaginary part close to the negative real axis and close to the
+    # branch cut: Im(Li(n,x+iy)) = y Li(n-1,x)/x +- pi log(x)^(n-1)/(n-1)!
+    for n in (-10, -7, -3, 3, 5, 7, 20), x in (-0.6, -1.0, -5.0), y in (1e-200, -1e-200)
+        @test imag(PolyLog.li(n, Complex(x, y))) ≈ y*PolyLog.reli(n - 1, x)/x rtol=64*eps(Float64)
+    end
+    for n in (2, 3, 4, 5, 6, 7, 20), x in (1.25, 3.0, 20.0), s in (-1, 1)
+        @test imag(PolyLog.li(n, Complex(x, s*1e-200))) ≈ s*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
+    end
+
+    # |z| = 1 up to rounding errors
+    for n in -6:-1, t in 0.6:0.1:3.1
+        @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)
+    end
+
+    # precision for n < -6 and BigFloat on the negative real axis
+    setprecision(BigFloat, 256) do
+        for n in (-7, -10, -15), x in (-0.3, -1.1, -3.0)
+            expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
+            @test PolyLog.reli(n, big(x)) ≈ expected rtol=1e-70
+        end
+    end
+
+    # r + dr = 2 pi - t
+    for t in (1.6, 2.5, 3.1415, Float64(pi), big(2.5))
+        (r, dr) = PolyLog.twopi_minus(t)
+        @test typeof(r) == typeof(dr) == typeof(t)
+        @test abs(big(r) + big(dr) - (2*big(pi) - t)) <= eps(typeof(t))^2 + 8*eps(BigFloat)
     end
 
     # -n must not overflow for small integer types

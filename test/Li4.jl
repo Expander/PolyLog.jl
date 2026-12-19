@@ -2,11 +2,12 @@
     cmpl_data = read_from(joinpath(@__DIR__, "data", "Li4.txt"), BigFloat)
     real_data = filter_real(cmpl_data)
 
-    test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
+    test_function_on_data(PolyLog.li4  , map(ComplexF64, cmpl_data), 0, 16*eps(Float64))
     test_function_on_data(PolyLog.reli4, map(Float64   , real_data), 0, 2*eps(Float64))
     test_function_on_data(x -> real(PolyLog.li4(x)), map(Float64, real_data), 0, 2*eps(Float64))
 
-    test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
+    # some values are subnormal
+    test_function_on_data(PolyLog.li4  , map(ComplexF32, cmpl_data), 2*nextfloat(0.0f0), 2*eps(Float32))
     test_function_on_data(PolyLog.reli4, map(Float32   , real_data), 0, 2*eps(Float32))
 
     test_function_on_data(PolyLog.li4  , map(ComplexF16, cmpl_data), 1e-2, 1e-2)
