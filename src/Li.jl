@@ -76,10 +76,12 @@ function _reli(n::Integer, x::Real)
             (inv(x), real(li_rem(n, Complex(x))), oddsgn(n, typeof(x)))
         end
 
-        li = if n < 20 && x > 3/4
+        li = if x > 3/4 && is_taylor_slow(n, x, 1)
             li_series_unity_pos(n, x)
+        elseif x < -9/10 && is_taylor_slow(n, x, 2)
+            li_duplication(n, x)
         else
-            li_series_taylor(n, x)
+            li_series_taylor_guarded(n, x)
         end
 
         rest + sgn*li
@@ -178,6 +180,20 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         li_series_taylor(n, z)
     elseif abs2(z) >= (7/5)^2
         oddsgn(n, typeof(real(z)))*li_series_taylor(n, inv(z)) + li_rem(n, z)
+    elseif 2*real(z) < -abs(z)
+        # z is close to the negative real axis, where Im(Li(n,z)) may be
+        # small and must not be calculated from large cancelling terms
+        (w, rest, sgn) = if abs2(z) <= one(T)
+            (z, zero(z), one(T))
+        else
+            (inv(z), li_rem(n, z), oddsgn(n, T))
+        end
+
+        if is_taylor_slow(n, abs(w), 2)
+            rest + sgn*li_duplication(n, w)
+        else
+            rest + sgn*li_series_taylor_guarded(n, w)
+        end
     else
         li_series_unity_pos(n, z)
     end
@@ -276,6 +292,40 @@ function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
     end
 
     sum
+end
+
+# returns true if the Taylor series of Li(n,x) for 3/4 < |x| <= 1 is
+# slower than m evaluations of li_series_unity_pos
+is_taylor_slow(n::Integer, x::Real, m) = n < 20
+
+# The Taylor series needs approximately min(1/eps^(1/n), log(eps)/log(|x|))
+# terms. The run-time of li_series_unity_pos is dominated by the
+# calculation of approximately n zeta values. The run-time of one zeta
+# value in units of one term of li_series_taylor_guarded was measured to
+# be approximately p^2/150 for p = 128,...,1024 bits.
+function is_taylor_slow(n::Integer, x::BigFloat, m)
+    p = Float64(precision(BigFloat)) # working precision, not the one of x
+    nterms = min(exp2(p/n), p*log(2.0)/abs(log(abs(Float64(x))))) # Inf for |x| = 1
+    nterms > m*n*p^2/150
+end
+
+# returns li_series_taylor(n, z), calculated with additional guard bits
+# for BigFloat, because for |z| ~ 1 many slowly decreasing terms are
+# summed
+li_series_taylor_guarded(n::Integer, z) = li_series_taylor(n, z)
+
+function li_series_taylor_guarded(n::Integer, z::ComplexOrReal{BigFloat})
+    li = setprecision(() -> li_series_taylor(n, z), BigFloat, precision(BigFloat) + 32)
+    li*one(BigFloat) # round to working precision
+end
+
+# returns Li(n,z) for n > 0 and z ~ -1 using the duplication formula
+#
+# Li(n,z) = 2^(1-n) Li(n,z^2) - Li(n,-z)
+#
+# where both z^2 and -z are close to 1
+function li_duplication(n::Integer, z::ComplexOrReal{T}) where T
+    convert(T, 2)^(1 - n)*li_series_unity_pos(n, z*z) - li_series_unity_pos(n, -z)
 end
 
 # returns Li(n,z) using the series expansion of Li(n,z) for n < 0 and
