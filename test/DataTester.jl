@@ -57,3 +57,35 @@ function test_critical_data(data, ::Type{T}, rtol) where T
         end
     end
 end
+
+# test the signs of zero results for the arguments 0.0 and -0.0, where
+# li returns a complex number and reli (if given) a real number
+function test_signed_zeros(li, reli = nothing; types = (Float16, Float32, Float64, BigFloat))
+    for T in types, x in (zero(T), -zero(T))
+        if reli !== nothing
+            @test signbit(reli(x)) == signbit(x)
+        end
+        # real argument: the imaginary part is +0.0
+        @test signbit(real(li(x))) == signbit(x)
+        @test !signbit(imag(li(x)))
+        # complex argument: the signs are kept
+        for y in (zero(T), -zero(T))
+            res = li(Complex(x, y))
+            @test signbit(real(res)) == signbit(x)
+            @test signbit(imag(res)) == signbit(y)
+        end
+    end
+end
+
+# test f(x) ≈ expected for x of type Float64 (with tolerance rtol),
+# Float32 and Float16, and that the results for Rational and Int
+# arguments are equal to the one for Float64.  If complex = true, f is
+# called with complex arguments with zero imaginary part.
+function test_value_for_types(f, x, expected; rtol = 0, complex = false)
+    c(a) = complex ? Complex(a, zero(a)) : a
+    @test f(c(Float64(x))) ≈ expected rtol=rtol
+    @test f(c(Float32(x))) ≈ expected
+    @test f(c(Float16(x))) ≈ expected
+    @test f(c(Rational{Int}(x))) == f(c(Float64(x)))
+    @test f(c(Int(x))) == f(c(Float64(x)))
+end

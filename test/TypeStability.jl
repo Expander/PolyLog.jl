@@ -26,9 +26,9 @@
         @test @inferred(PolyLog.li6(Complex{T}(1))) isa Complex{T}
     end
 
-    for n in -10:10
-        @test @inferred(PolyLog.li(n,T(1))) isa Complex{T}
-        @test @inferred(PolyLog.li(n,Complex{T}(1))) isa Complex{T}
-        @test @inferred(PolyLog.reli(n,T(1))) isa T
+    for n in -10:10, x in (NaN, Inf, -2, -1, 0, 1, 2, 3)
+        @test @inferred(PolyLog.li(n,T(x))) isa Complex{T}
+        @test @inferred(PolyLog.li(n,Complex{T}(x))) isa Complex{T}
+        @test @inferred(PolyLog.reli(n,T(x))) isa T
     end
 end

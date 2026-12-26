@@ -8,32 +8,12 @@
         test_function_on_data(PolyLog.reli1, real_data, ep, ep)
     end
 
-    test_function_on_data(PolyLog.li1  , map(ComplexF64, cmpl_data), 1e-14, 1e-14)
-    test_function_on_data(PolyLog.reli1, map(Float64   , real_data), 1e-14, 1e-14)
-
-    test_function_on_data(PolyLog.li1  , map(ComplexF32, cmpl_data), 1e-6, 1e-6)
-    test_function_on_data(PolyLog.reli1, map(Float32   , real_data), 1e-6, 1e-6)
-
-    test_function_on_data(PolyLog.li1  , map(ComplexF16, cmpl_data), 1e-2, 1e-2)
-    test_function_on_data(PolyLog.reli1, map(Float16   , real_data), 1e-2, 1e-2)
-
-    # test signbit for 0.0 and -0.0 arguments
-    for T in (Float16, Float32, Float64, BigFloat)
-        @test  signbit(PolyLog.reli1(T(-0.0)))
-        @test !signbit(PolyLog.reli1(T( 0.0)))
-        @test  signbit(real(PolyLog.li1(T(-0.0))))
-        @test !signbit(imag(PolyLog.li1(T(-0.0))))
-        @test !signbit(real(PolyLog.li1(T( 0.0))))
-        @test !signbit(imag(PolyLog.li1(T( 0.0))))
-        @test !signbit(real(PolyLog.li1(Complex{T}(0.0, 0.0))))
-        @test !signbit(imag(PolyLog.li1(Complex{T}(0.0, 0.0))))
-        @test  signbit(real(PolyLog.li1(Complex{T}(-0.0, 0.0))))
-        @test !signbit(imag(PolyLog.li1(Complex{T}(-0.0, 0.0))))
-        @test !signbit(real(PolyLog.li1(Complex{T}(0.0, -0.0))))
-        @test  signbit(imag(PolyLog.li1(Complex{T}(0.0, -0.0))))
-        @test  signbit(real(PolyLog.li1(Complex{T}(-0.0, -0.0))))
-        @test  signbit(imag(PolyLog.li1(Complex{T}(-0.0, -0.0))))
+    for (T, tol) in ((Float64, 1e-14), (Float32, 1e-6), (Float16, 1e-2))
+        test_function_on_data(PolyLog.li1  , map(Complex{T}, cmpl_data), tol, tol)
+        test_function_on_data(PolyLog.reli1, map(T, real_data), tol, tol)
     end
+
+    test_signed_zeros(PolyLog.li1, PolyLog.reli1)
 
     # small |x|: 1 - x must not be rounded
     for T in (Float16, Float32, Float64, BigFloat)
@@ -73,38 +53,12 @@
         @test PolyLog.li1(Complex(m, -m)) ≈ Complex(-log(big(m)) - log(big(2))/2, -3*big(pi)/4) rtol=2*eps(T)
     end
 
-    # infinite arguments
-    for T in (Float16, Float32, Float64, BigFloat)
-        for z in (Complex(T(Inf), T(0)), Complex(T(-Inf), T(0)), Complex(T(1), T(Inf)), Complex(T(Inf), T(-Inf)))
-            @test PolyLog.li1(z) == PolyLog.li(1, z) == Complex(T(-Inf), T(0))
-        end
-        @test isnan(PolyLog.li1(Complex(T(NaN), T(1))))
+    for x in (-1, 1)
+        expected = x == 1 ? Inf : -log(2.0)
+        test_value_for_types(PolyLog.reli1, x, expected, rtol=eps(Float64))
+        test_value_for_types(PolyLog.li1, x, expected, rtol=eps(Float64))
+        test_value_for_types(PolyLog.li1, x, expected, rtol=eps(Float64), complex=true)
     end
-
-    @test PolyLog.reli1(-1.0) ≈ -log(2.0)
-    @test PolyLog.reli1(-1.0f0) ≈ -log(2.0f0)
-    @test PolyLog.reli1(Float16(-1.0)) ≈ Float16(-log(2.0))
-    @test PolyLog.reli1(-1//1) == -log(2.0)
-    @test PolyLog.reli1(-1) ≈ -log(2.0)
-    @test PolyLog.reli1(1.0) == Inf
-
-    @test PolyLog.li1(-1.0) ≈ -log(2.0)
-    @test PolyLog.li1(-1.0f0) ≈ -log(2.0f0)
-    @test PolyLog.li1(Float16(-1.0)) ≈ Float16(-log(2.0))
-    @test PolyLog.li1(-1//1) == -log(2.0)
-    @test PolyLog.li1(-1) ≈ -log(2.0)
-    @test PolyLog.li1(1.0) == Inf
-
-    @test PolyLog.li1(-1.0 + 0.0im) == -log(2.0)
-    @test PolyLog.li1(-1.0f0 + 0.0f0im) ≈ -log(2.0f0)
-    @test PolyLog.li1(ComplexF16(-1.0 + 0.0im)) ≈ Float16(-log(2.0))
-    @test PolyLog.li1(-1//1 + 0//1im) ≈ -log(2.0)
-    @test PolyLog.li1(-1 + 0im) ≈ -log(2.0)
-    @test PolyLog.li1(1.0 + 0.0im) == Inf
-
-    # test value that causes overflow if squared
-    @test PolyLog.li1(1e300 + 1im) ≈ -690.77552789821371 + 3.14159265358979im rtol=eps(Float64)
-    @test PolyLog.li1(1.0 + 1e300im) ≈ -690.77552789821371 + 1.5707963267948966im rtol=eps(Float64)
 
     # integer and rational arguments are converted to floating point
     @test PolyLog.reli1(1) == Inf

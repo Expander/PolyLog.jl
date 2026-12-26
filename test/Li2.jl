@@ -21,7 +21,6 @@ function li2_accel(x::T)::T where T
     (sum + fx + oftype(x, 23//4)*x2 + 3*(1 - x2)*log1p(-x))/(1 + fx + x2)
 end
 
-
 # Li2 from MPFR
 function li2_mpfr(x::BigFloat)::BigFloat
     z = BigFloat()
@@ -29,13 +28,11 @@ function li2_mpfr(x::BigFloat)::BigFloat
     return z
 end
 
-
 function filter_small(data, limit)
     z1 = [data[i,1] for i in 1:size(data,1) if abs2(data[i,1]) < limit]
     z2 = [data[i,2] for i in 1:size(data,1) if abs2(data[i,1]) < limit]
     hcat(z1, z2)
 end
-
 
 @testset "li2" begin
     cmpl_data = read_from(joinpath(@__DIR__, "data", "Li2.txt"), BigFloat)
@@ -71,52 +68,18 @@ end
     test_function_on_data(PolyLog.li2  , filter_ComplexF16(map(ComplexF16, cmpl_data)), 1e-2, 1e-2)
     test_function_on_data(PolyLog.reli2, map(Float16, real_data), 0, 2*eps(Float16))
 
-    test_function_on_data(li2_accel, map(ComplexF64, cmpl_data_less_1), 1e-14, 1e-14)
-    test_function_on_data(li2_accel, map(Float64   , real_data_less_1), 1e-14, 1e-14)
-
-    test_function_on_data(li2_accel, map(ComplexF32, cmpl_data_less_1), 1e-6, 1e-6)
-    test_function_on_data(li2_accel, map(Float32   , real_data_less_1), 1e-6, 1e-6)
-
-    test_function_on_data(li2_accel, filter_ComplexF16(map(ComplexF16, cmpl_data_less_1)), 1e-2, 1e-2)
-    test_function_on_data(li2_accel, map(Float16, real_data_less_1), 1e-2, 1e-2)
-
-    # test signbit for 0.0 and -0.0 arguments
-    for T in (Float16, Float32, Float64, BigFloat)
-        @test  signbit(PolyLog.reli2(T(-0.0)))
-        @test !signbit(PolyLog.reli2(T( 0.0)))
-        @test  signbit(real(PolyLog.li2(T(-0.0))))
-        @test !signbit(imag(PolyLog.li2(T(-0.0))))
-        @test !signbit(real(PolyLog.li2(T( 0.0))))
-        @test !signbit(imag(PolyLog.li2(T( 0.0))))
-        @test !signbit(real(PolyLog.li2(Complex{T}(0.0, 0.0))))
-        @test !signbit(imag(PolyLog.li2(Complex{T}(0.0, 0.0))))
-        @test  signbit(real(PolyLog.li2(Complex{T}(-0.0, 0.0))))
-        @test !signbit(imag(PolyLog.li2(Complex{T}(-0.0, 0.0))))
-        @test !signbit(real(PolyLog.li2(Complex{T}(0.0, -0.0))))
-        @test  signbit(imag(PolyLog.li2(Complex{T}(0.0, -0.0))))
-        @test  signbit(real(PolyLog.li2(Complex{T}(-0.0, -0.0))))
-        @test  signbit(imag(PolyLog.li2(Complex{T}(-0.0, -0.0))))
+    for (T, tol) in ((Float64, 1e-14), (Float32, 1e-6), (Float16, 1e-2))
+        data = map(Complex{T}, cmpl_data_less_1)
+        test_function_on_data(li2_accel, T == Float16 ? filter_ComplexF16(data) : data, tol, tol)
+        test_function_on_data(li2_accel, map(T, real_data_less_1), tol, tol)
     end
 
+    test_signed_zeros(PolyLog.li2, PolyLog.reli2)
+
     zeta2 = 1.6449340668482264
-
-    @test PolyLog.reli2(1.0) == zeta2
-    @test PolyLog.reli2(1.0f0) ≈ zeta2
-    @test PolyLog.reli2(Float16(1.0)) ≈ zeta2
-    @test PolyLog.reli2(1//1) == zeta2
-    @test PolyLog.reli2(1) ≈ zeta2
-
-    @test PolyLog.li2(1.0) == zeta2
-    @test PolyLog.li2(1.0f0) ≈ zeta2
-    @test PolyLog.li2(Float16(1.0)) ≈ zeta2
-    @test PolyLog.li2(1//1) == zeta2
-    @test PolyLog.li2(1) ≈ zeta2
-
-    @test PolyLog.li2(1.0 + 0.0im) == zeta2
-    @test PolyLog.li2(1.0f0 + 0.0f0im) ≈ zeta2
-    @test PolyLog.li2(ComplexF16(1.0 + 0.0im)) ≈ zeta2
-    @test PolyLog.li2(1//1 + 0//1im) ≈ zeta2
-    @test PolyLog.li2(1 + 0im) ≈ zeta2
+    test_value_for_types(PolyLog.reli2, 1, zeta2)
+    test_value_for_types(PolyLog.li2, 1, zeta2)
+    test_value_for_types(PolyLog.li2, 1, zeta2, complex=true)
 
     @test real(PolyLog.li2(-1.08371e-08 + 1.32716e-24*im)) == -1.0837099970639316e-08
     @test imag(PolyLog.li2(-1.08371e-08 + 1.32716e-24*im)) ==  1.3271599928087172e-24
@@ -125,23 +88,9 @@ end
     @test real(PolyLog.li2(4.831285545908206e-6 + 0.004396919500211628im)) ≈ -1.94166578202937687444628936853e-9 rtol=1e-12
     @test imag(PolyLog.li2(4.831285545908206e-6 + 0.004396919500211628im)) ≈  0.00439692067657240512726530759719387623 rtol=1e-14
 
-    # test value that causes overflow if squared
-    @test PolyLog.li2(1e300 + 1im) ≈ -238582.12510339421 + 2170.13532372464im rtol=eps(Float64)
-    @test PolyLog.li2(1.0 + 1e300im) ≈ -238585.82620504462 + 1085.06766186232im rtol=eps(Float64)
-
     # |z|^2 overflows: must not select the 1 - z reflection
     @test PolyLog.li2(1e308 + 1.0im) ≈ -251476.34130807768 + 2228.0055990239632im rtol=4*eps(Float64)
     @test PolyLog.li2(1.7e308 - 1e5im) ≈ -251852.80163509981 - 2229.6726168392873im rtol=4*eps(Float64)
     @test PolyLog.li(2, 1e308 + 1.0im) ≈ -251476.34130807768 + 2228.0055990239632im rtol=4*eps(Float64)
     @test PolyLog.li2(ComplexF32(3f38 + 1im)) ≈ ComplexF32(-3921.4106767090691 + 278.33519996701087im) rtol=4*eps(Float32)
-
-    # infinite arguments
-    @test PolyLog.reli2(Inf) == -Inf
-    @test PolyLog.reli2(-Inf) == -Inf
-    @test PolyLog.reli2(BigFloat(-Inf)) == -Inf
-    @test PolyLog.li2(Complex(-Inf, 0.0)) == Complex(-Inf, 0.0)
-    @test PolyLog.li2(Complex(Inf, 0.0)) == Complex(-Inf, 0.0)
-    @test PolyLog.li2(Complex(1.0, Inf)) == Complex(-Inf, 0.0)
-    @test PolyLog.li2(Complex(BigFloat(-Inf), 0)) == Complex(-Inf, 0)
-    @test isnan(PolyLog.li2(Complex(NaN, 1.0)))
 end

@@ -7,42 +7,15 @@
         test_function_on_data(PolyLog.li0, cmpl_data, ep, ep)
     end
 
-    test_function_on_data(PolyLog.li0, map(ComplexF64, cmpl_data), 1e-14, 1e-14)
-    test_function_on_data(PolyLog.li0, map(Float64   , real_data), 1e-14, 1e-14)
-
-    test_function_on_data(PolyLog.li0, map(ComplexF32, cmpl_data), 1e-6, 1e-6)
-    test_function_on_data(PolyLog.li0, map(Float32   , real_data), 1e-6, 1e-6)
-
-    test_function_on_data(PolyLog.li0, map(ComplexF16, cmpl_data), 1e-2, 1e-2)
-    test_function_on_data(PolyLog.li0, map(Float16   , real_data), 1e-2, 1e-2)
-
-    # test signbit for 0.0 and -0.0 arguments
-    for T in (Float16, Float32, Float64, BigFloat)
-        @test  signbit(real(PolyLog.li0(T(-0.0))))
-        @test !signbit(imag(PolyLog.li0(T(-0.0))))
-        @test !signbit(real(PolyLog.li0(T( 0.0))))
-        @test !signbit(imag(PolyLog.li0(T( 0.0))))
-        @test !signbit(real(PolyLog.li0(Complex{T}(0.0, 0.0))))
-        @test !signbit(imag(PolyLog.li0(Complex{T}(0.0, 0.0))))
-        @test  signbit(real(PolyLog.li0(Complex{T}(-0.0, 0.0))))
-        @test !signbit(imag(PolyLog.li0(Complex{T}(-0.0, 0.0))))
-        @test !signbit(real(PolyLog.li0(Complex{T}(0.0, -0.0))))
-        @test  signbit(imag(PolyLog.li0(Complex{T}(0.0, -0.0))))
-        @test  signbit(real(PolyLog.li0(Complex{T}(-0.0, -0.0))))
-        @test  signbit(imag(PolyLog.li0(Complex{T}(-0.0, -0.0))))
+    for (T, tol) in ((Float64, 1e-14), (Float32, 1e-6), (Float16, 1e-2))
+        test_function_on_data(PolyLog.li0, map(Complex{T}, cmpl_data), tol, tol)
+        test_function_on_data(PolyLog.li0, map(T, real_data), tol, tol)
     end
 
-    @test PolyLog.li0(2.0) ≈ -2.0
-    @test PolyLog.li0(2.0f0) ≈ -2.0f0
-    @test PolyLog.li0(Float16(2.0)) ≈ Float16(-2.0)
-    @test PolyLog.li0(2//1) == -2//1
-    @test PolyLog.li0(2) ≈ -2.0
+    test_signed_zeros(PolyLog.li0)
 
-    @test PolyLog.li0(2.0 + 0.0im) == -2.0
-    @test PolyLog.li0(2.0f0 + 0.0f0im) ≈ -2.0f0
-    @test PolyLog.li0(ComplexF16(2.0 + 0.0im)) ≈ Float16(-2.0)
-    @test PolyLog.li0(2//1 + 0//1im) ≈ -2.0
-    @test PolyLog.li0(2 + 0im) ≈ -2.0
+    test_value_for_types(PolyLog.li0, 2, -2.0)
+    test_value_for_types(PolyLog.li0, 2, -2.0, complex=true)
 
     # pole at z = 1
     @test PolyLog.li0(1.0) == Inf
