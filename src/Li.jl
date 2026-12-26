@@ -43,20 +43,7 @@ function _reli(n::Integer, x::Real)
 
     if n < 0
         n >= -3 && return reli_rational(n, x)
-        if x < zero(x)
-            l = Complex(log(-x), convert(typeof(x), pi))
-            use_series_pole(n, l) && return reli_series_pole(n, l)
-        end
-        # arXiv:2010.09860
-        l2 = ln_sqr(x)
-        if (2*pi)^2*x*x < l2
-            li_series_small(n, x, clog(Complex(x)))
-        elseif l2 < (512/1000*2*pi)^2
-            real(li_series_unity_neg(n, Complex(x)))
-        else
-            # Li(n,x) = (-1)^(n+1) Li(n,1/x) holds exactly for n < 0
-            oddsgn(n, typeof(x))*_reli(n, inv(x))
-        end
+        with_guard_bits(reli_neg_order, n, x)
     elseif n == 0
         li0(x)
     elseif n == 1
@@ -157,11 +144,7 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         if n >= -6 && 4*abs2(one(T) - z) > 1
             return li_rational(n, z)
         end
-        if real(z) < -abs(imag(z))
-            q = neg_axis_distance(n, z)
-            q < one(T)/10 && return li_neg_axis(n, z, q)
-        end
-        li_neg_order(n, z)
+        with_guard_bits(li_neg, n, z)
     elseif n == 0
         li0(z)
     elseif n == 1
@@ -223,6 +206,25 @@ end
 # returns lim_{x -> ±Inf} Re[Li(n,x)]
 reli_inf(n::Integer, x::Real) = n == 0 ? -one(x) : (n < 0 ? zero(x) : oftype(x, -Inf))
 
+# returns f(n, z), calculated for BigFloat with log2(-n) + 8 guard
+# bits, because for n < 0 the rounding errors of log(z) are amplified by
+# up to a factor 1 - n, for example in the phase of (-n)!/(-log(z))^(1-n)
+with_guard_bits(f, n::Integer, z::ComplexOrReal) = f(n, z)
+
+function with_guard_bits(f, n::Integer, z::ComplexOrReal{BigFloat})
+    guard = 8 + ndigits(n, base = 2)
+    setprecision(() -> f(n, z), BigFloat, precision(BigFloat) + guard)*one(BigFloat)
+end
+
+# returns Li(n,z) for n < -6, or for -6 <= n < 0 and |1 - z| <= 1/2
+function li_neg(n::Integer, z::Complex{T})::Complex{T} where T
+    if real(z) < -abs(imag(z))
+        q = neg_axis_distance(n, z)
+        q < one(T)/10 && return li_neg_axis(n, z, q)
+    end
+    li_neg_order(n, z)
+end
+
 # returns Li(n,z) for n < 0.  The imaginary part is imprecise if z is
 # close to the negative real axis, see li_neg_axis.
 function li_neg_order(n::Integer, z::Complex{T})::Complex{T} where T
@@ -232,11 +234,25 @@ function li_neg_order(n::Integer, z::Complex{T})::Complex{T} where T
     if 4*convert(T, pi)^2*abs2(z) < l2
         li_series_small(n, z, l)
     elseif l2 < (512/1000*2*convert(T, pi))^2
-        li_series_unity_neg(n, z)
+        is_unity_neg_imprecise(n, l, 15) ? li_series_pole(n, l) : li_series_unity_neg(n, z)
     else
         # |z| > 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly for n < 0
         oddsgn(n, T)*li_neg_order(n, inv(z))
     end
+end
+
+# returns true if li_series_unity_neg is imprecise for n < 0, given
+# l = ln(z) with |l| < 0.512*2pi, such that li_series_pole should be
+# used instead.  The terms of li_series_unity_neg, which are given by
+# the poles of Li(n,exp(l)) at l = 2 pi i k with k != 0, sum up to
+# approximately 2 (-n)!/(2pi - |l|)^(1-n) in magnitude, while |Li(n,z)|
+# is approximately (-n)!/|l|^(1-n).  Thus, for |l| > pi the precision
+# is reduced by a factor (|l|/(2pi - |l|))^(1-n), which is allowed to
+# be at most 4.  As in li_series_small, li_series_pole is used only
+# if -n >= k |ln(|z|)|, where it is precise.
+function is_unity_neg_imprecise(n::Integer, l::Complex{T}, k)::Bool where T
+    a = abs(l)
+    (1 - n)*log(a/(2*convert(T, pi) - a)) > log(convert(T, 4)) && -n >= k*abs(real(l))
 end
 
 # returns q = (1 - n)*|psi|/|c| for z = -r exp(i psi), where
@@ -296,6 +312,29 @@ function li_neg_axis_series(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
     end
 
     Complex(re, im)
+end
+
+# returns Li(n,x) for n < -3 and real x with |x| != 0, 1, Inf
+function reli_neg_order(n::Integer, x::Real)
+    if x < zero(x)
+        l = Complex(log(-x), convert(typeof(x), pi))
+        use_series_pole(n, l) && return reli_series_pole(n, l)
+    end
+    # arXiv:2010.09860
+    l2 = ln_sqr(x)
+    if (2*pi)^2*x*x < l2
+        li_series_small(n, x, clog(Complex(x)))
+    elseif l2 < (512/1000*2*pi)^2
+        l = clog(Complex(x))
+        if is_unity_neg_imprecise(n, l, 6)
+            reli_series_pole(n, l)
+        else
+            real(li_series_unity_neg(n, Complex(x)))
+        end
+    else
+        # Li(n,x) = (-1)^(n+1) Li(n,1/x) holds exactly for n < 0
+        oddsgn(n, typeof(x))*reli_neg_order(n, inv(x))
+    end
 end
 
 # returns Li(n,x) for -3 <= n <= -1 and real x as a rational function,
@@ -633,13 +672,15 @@ end
 #   imprecise if z is close to the real axis
 #
 # If the Taylor series overflows, the signs of the partial sum may be
-# wrong, while li_series_pole returns +-Inf with the correct signs.
+# wrong (except for z > 0), while li_series_pole returns +-Inf with the
+# correct signs.
 function li_series_small(n::Integer, z::ComplexOrReal{T}, l::Complex{T}) where T
     L = abs(real(l))
     k = z isa Real ? 6 : 15
     if !(issimplefloat(T) && L <= 3 && -n >= k*L)
         s = li_series_taylor(n, z)
-        isfinite(s) && return s
+        # for z > 0 all terms are positive, so an overflow is correct
+        (isfinite(s) || (z isa Real && z > zero(z))) && return s
     end
     z isa Real ? reli_series_pole(n, l) : li_series_pole(n, l)
 end
@@ -910,28 +951,58 @@ ldexp_complex(z::Complex, e::Integer) =
 # Li(n,x) = sum(k=1:Inf, x^k/k^n)
 function li_series_taylor(n::Integer, z::ComplexOrReal)
     sum = z
-    zn = z*z
-    term = z
+    zn = z
+    ez = 0 # z^k = zn*2^ez
 
     for k in 2:max_n(typeof(n))
+        if n < 0 && issimplefloat(real(z)) && maxabs(zn) < 2.0^-500
+            # z^k underflows for n < 0 although z^k/k^n may be finite
+            e = exponent(maxabs(zn))
+            zn = ldexp_cr(zn, -e)
+            ez += e
+        end
+        zn *= z
         kf = oftype(real(z), k)
         p = kf^n
-        term = if n < 0 && (iszero(p) || (issimplefloat(p) && issubnormal(p)))
-            # k^n underflows for n < 0 although z^k/k^n is finite:
-            # use the ratio of consecutive terms instead
-            term*z*(kf/(k - 1))^(-n)
+        term = if n < 0 && issimplefloat(p) && (iszero(p) || issubnormal(p))
+            # k^n underflows for n < 0 although z^k/k^n is finite
+            (ps, ep) = pow_scaled(kf, n)
+            ldexp_cr(zn/ps, ez - ep)
         else
-            zn/p
+            ldexp_cr(zn/p, ez)
         end
         !isfinite(term) && return sum + term
         old_sum = sum
         sum += term
         sum == old_sum && break
-        zn *= z
     end
 
     sum
 end
+
+# returns (p, e) with k^n = p*2^e for k > 0 and n < 0, where k^n may
+# underflow.  Since k = c*2^b with 1/2 <= c < 1 is split exactly, c^n
+# is as precise as k^n.
+function pow_scaled(k::T, n::Integer) where T
+    b = exponent(k) + 1
+    c = ldexp(k, -b)
+    p = one(T)
+    e = b*n
+    while n < 0
+        j = max(n, -1000) # c^j <= 2^1000
+        p *= c^j
+        n -= j
+        ep = exponent(p)
+        p = ldexp(p, -ep)
+        e += ep
+    end
+    (p, e)
+end
+
+maxabs(z::ComplexOrReal) = max(abs(real(z)), abs(imag(z)))
+
+ldexp_cr(z::Complex, e::Integer) = ldexp_complex(z, e)
+ldexp_cr(x::Real, e::Integer) = ldexp_nz(x, e)
 
 # returns upper bound on iteration index
 function max_n(::Type{T}) where T

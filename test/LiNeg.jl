@@ -169,17 +169,37 @@
     @test PolyLog.li(-200, 0.2*cis(0.2))   == Complex( Inf, -Inf)
     @test PolyLog.li(-250, 0.01*cis(0.2))  == Complex(-Inf, -Inf)
     @test PolyLog.li(-250, 50*cis(0.05))   == Complex( Inf, -Inf)
+    # for x > 0 all terms of the Taylor series are positive
+    # (previously the sum over the poles with the wrong sign)
+    @test PolyLog.reli(-2000, 1e-196) ==  Inf
+    @test PolyLog.reli(-2000, 1e196)  == -Inf
+
+    # n < 0, overflow close to |log(z)| = 0.512*2pi, where the series
+    # around z = 1 is imprecise for large -n (previously wrong signs)
+    @test PolyLog.reli(-1000, 24.93)            == -Inf
+    @test PolyLog.reli(-1000, 1/24.93)          ==  Inf
+    @test PolyLog.li(-1000, 24.93*cis(0.1))     == Complex(-Inf, -Inf)
+    @test PolyLog.li(-1000, 24.93*cis(-0.1))    == Complex(-Inf,  Inf)
+    @test PolyLog.li(-1000, cis(3.0)/24.93)     == Complex(-Inf, -Inf)
 
     # |z| = 1 up to rounding errors
     for n in -6:-1, t in 0.6:0.1:3.1
         @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)
     end
 
-    # precision for n < -6 and BigFloat on the negative real axis
+    # precision for n < -6 and BigFloat, calculated with guard bits,
+    # because the rounding errors of log(z) are amplified by up to 1 - n
     setprecision(BigFloat, 256) do
-        for n in (-7, -10, -15), x in (-0.3, -1.1, -3.0)
+        for n in (-7, -10, -15, -30, -100, -1000), x in (-0.004, -0.3, -0.95, -1.1, -3.0, -84.5, -280.9)
             expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
-            @test PolyLog.reli(n, big(x)) ≈ expected rtol=1e-70
+            @test PolyLog.reli(n, big(x)) ≈ expected rtol=2*eps(BigFloat)
+        end
+        for n in (-7, -10, -30, -100, -1000), z in (-0.95 + 0.05im, -1.05 - 0.01im, -0.5 + 0.1im, -3.0 + 0.2im, 0.3 + 0.4im)
+            zb = Complex{BigFloat}(z)
+            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
+            res = PolyLog.li(n, zb)
+            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
         end
     end
 
