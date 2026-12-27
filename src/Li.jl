@@ -526,9 +526,17 @@ function inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F,
 end
 
 # returns -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! f(n-j)) for |l| >> 1
-# in O(sqrt(|l|) + p) operations, where p is the precision, instead of
-# O(min(n,|l|)) operations for the summation in inv_rem_sum.  The sum is
-# calculated from its largest terms a(j) = l^j/j!:
+# in O(min(sqrt(|l| p), p^2)) operations, where p is the precision,
+# instead of O(min(n,|l|)) operations for the summation in inv_rem_sum.
+# With a(j) = l^j/j! and c = lim f(m) = ±1 for m -> Inf:
+#
+# n ~ |l| >> p^2: sum(j=n-2,n-4,...,≥0, a(j) f(n-j)) =
+#    c P(n-2,l) + sum(j=n-2,n-4,...,≥0, a(j) (f(n-j) - c))
+#
+#    where P(n-2,l) = sum(j=n-2,n-4,...,≥0, a(j)) is calculated from the
+#    uniform asymptotic expansion of the incomplete gamma function, see
+#    parity_exp_sum.  The terms of the 2nd sum decrease with decreasing j,
+#    because f(m) - c ~ ±2^(-m).
 #
 # n - 2 <= |l|: the terms increase with j, so they are summed from
 #    j = n - 2 downwards.
@@ -536,17 +544,23 @@ end
 # n - 2 > |l|: sum(j=n-2,n-4,...,≥0, a(j) f(n-j)) =
 #    c (A - sum(j=n,n+2,..., a(j))) + sum(j=n-2,n-4,...,≥0, a(j) (f(n-j) - c))
 #
-#    where A = cosh(l) (sinh(l)) for even (odd) n, and c = lim f(m) = ±1
-#    for m -> Inf.  The terms of the 1st sum decrease with j, and those of
-#    the 2nd sum decrease with decreasing j for j < 2|l|, because
-#    f(m) - c ~ ±2^(-m).  For j > 2|l| they are negligible, because
+#    where A = cosh(l) (sinh(l)) for even (odd) n.  The terms of the 1st
+#    sum decrease with j, and those of the 2nd sum decrease with
+#    decreasing j for j < 2|l|.  For j > 2|l| they are negligible, because
 #    |l| > 2p.
 function inv_rem_sum_large(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F, T}
     L = abs(l)
     l2 = l*l
     an = pow_inv_fac(l, n, T) # l^n/n!
+    c = convert(T, sign(f(2, Float64))) # ±1
 
-    if n - 2 <= L
+    if use_parity_exp_sum(n - 2, l)
+        # n ~ |l|: the terms are significant in a range of width
+        # O(sqrt(|l| p)) around j = n, see parity_exp_sum
+        A = parity_exp_sum(n - 2, l)
+        corr = inv_rem_corr(f, n, l2, an, c, eps(T)*abs(A), T)
+        2*(c*A + corr) - an
+    elseif n - 2 <= L
         sum = zero(l)
         a = an*(T(n)*T(n - 1))/l2 # l^(n-2)/(n-2)!
         for j in (n - 2):-2:0
@@ -557,7 +571,6 @@ function inv_rem_sum_large(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) whe
         end
         2*sum - an
     else
-        c = sign(f(2, T))
         A = iseven(n) ? cosh(l) : sinh(l)
         tol = eps(T)*abs(A)
 
@@ -571,17 +584,24 @@ function inv_rem_sum_large(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) whe
             j += 2
         end
 
-        corr = zero(l)
-        a = an*(T(n)*T(n - 1))/l2 # l^(n-2)/(n-2)!
-        for j in (n - 2):-2:0
-            term = (f(n - j, T) - c)*a
-            corr += term
-            abs(term) <= tol && break
-            a *= (T(j)*T(j - 1))/l2
-        end
-
+        corr = inv_rem_corr(f, n, l2, an, c, tol, T)
         2*(c*(A - tail) + corr) - an
     end
+end
+
+# returns sum(j=n-2,n-4,...,≥0, l^j/j! (f(n-j) - c)), given l2 = l^2 and
+# an = l^n/n!, where the terms decrease with decreasing j for j < 2|l|
+# and the summation stops at the first term with |term| <= tol
+function inv_rem_corr(f::F, n::Integer, l2::ComplexOrReal{T}, an::ComplexOrReal{T}, c::T, tol::T, ::Type{T}) where {F, T}
+    corr = zero(an)
+    a = an*(T(n)*T(n - 1))/l2 # l^(n-2)/(n-2)!
+    for j in (n - 2):-2:0
+        term = (f(n - j, T) - c)*a
+        corr += term
+        abs(term) <= tol && break
+        a *= (T(j)*T(j - 1))/l2
+    end
+    corr
 end
 
 # returns log(-l) for complex l and Re[log(-l)] for real l

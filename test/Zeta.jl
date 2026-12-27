@@ -39,7 +39,8 @@
     @test PolyLog.zeta(   8, BigFloat) ≈ big(pi)^8/9450    rtol=10*eps(BigFloat)
     @test PolyLog.zeta(  10, BigFloat) ≈ big(pi)^10/93555  rtol=10*eps(BigFloat)
 
-    # zeta(n) from cached Bernoulli numbers, compared to MPFR
+    # zeta(n) for odd n < 0 and even n > 0 from cached Bernoulli
+    # numbers, compared to MPFR
     for prec in (53, 256, 400)
         setprecision(BigFloat, prec) do
             for n in vcat(-99:2:-1, -1021, -1023, -1025)
@@ -48,8 +49,18 @@
             end
         end
     end
+    for prec in (2, 53, 256, 1100)
+        setprecision(BigFloat, prec) do
+            for n in vcat(2:2:100, 1020, 1022, 1024)
+                @test PolyLog.zeta(n, BigFloat) ≈ PolyLog.zeta_mpfr(n) rtol=2*eps(BigFloat)
+                @test precision(PolyLog.zeta(n, BigFloat)) == prec
+            end
+        end
+    end
     @test PolyLog.zeta(Int8(-127), BigFloat) == PolyLog.zeta(-127, BigFloat)
     @test PolyLog.zeta(big(-127), BigFloat) == PolyLog.zeta(-127, BigFloat)
+    @test PolyLog.zeta(Int8(126), BigFloat) == PolyLog.zeta(126, BigFloat)
+    @test PolyLog.zeta(big(126), BigFloat) == PolyLog.zeta(126, BigFloat)
 end
 
 @testset "zeta2" begin

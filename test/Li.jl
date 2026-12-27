@@ -300,5 +300,20 @@ end
         @test PolyLog.li(2^40, z) ≈ z rtol=eps(BigFloat)
         @test PolyLog.reli(2^40,  exp(big(2)^38)) ≈  exp(big(2)^38) rtol=eps(BigFloat)
         @test PolyLog.reli(2^40, -exp(big(2)^38)) ≈ -exp(big(2)^38) rtol=eps(BigFloat)
+        # n ~ |log(z)| >> p^2: uniform asymptotic expansion of the
+        # incomplete gamma function in O(p^2) instead of O(sqrt(|log(z)| p))
+        # operations (previously 22 s for n = 2^40).  For n = 500002 the
+        # reference at 400 bits is calculated with the summation.
+        for (n, d) in ((500002, 0.0), (500003, 700.5), (500002, -1500.25), (500002, 25000.0)), t in (1, -3)
+            L = n - 2 + big(d)
+            z = exp(Complex(L, big(t)))
+            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 400)
+            @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(BigFloat)
+            x = sign(t)*exp(L)
+            @test PolyLog.reli(n, x) ≈ setprecision(() -> PolyLog.reli(n, x), BigFloat, 400) rtol=2*eps(BigFloat)
+        end
+        z = exp(Complex(big(2)^40 + big"12345.5", big(-2)))
+        @test PolyLog.li(2^40 + 3, z) ≈ setprecision(() -> PolyLog.li(2^40 + 3, z), BigFloat, 320) rtol=2*eps(BigFloat)
     end
 end

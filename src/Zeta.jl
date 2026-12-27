@@ -101,6 +101,8 @@ function zeta_big(n::Integer)::BigFloat
     # long.
     if n < 0 && isodd(n) && n > -1024
         zeta_neg_bernoulli(n)
+    elseif n > 0 && iseven(n) && n < 1024
+        zeta_pos_bernoulli(n)
     else
         zeta_mpfr(n)
     end
@@ -111,6 +113,20 @@ end
 function zeta_neg_bernoulli(n::Integer)::BigFloat
     z = -bernoulli_ratio((1 - n)÷2)*factorial(big(-n))
     BigFloat(numerator(z))/BigFloat(denominator(z))
+end
+
+# returns zeta(n) for even n > 0 from the cached exact ratios
+# B(n)/n!, using 2 zeta(n) = |B(n)|/n! (2 pi)^n.  The relative rounding
+# error of (2 pi)^n is n times the one of 2 pi, which is compensated by
+# log2(n) + 8 guard bits.  This is much faster than mpfr_zeta for
+# n < precision/4, for example 3 us instead of 7 ms for 1100 bits.
+function zeta_pos_bernoulli(n::Integer)::BigFloat
+    guard = 8 + ndigits(n, base = 2)
+    z = setprecision(BigFloat, precision(BigFloat) + guard) do
+        r = abs(bernoulli_ratio(n÷2))
+        BigFloat(numerator(r))/BigFloat(denominator(r))*(2*BigFloat(pi))^n/2
+    end
+    z*one(BigFloat)
 end
 
 function zeta_mpfr(n::Integer)::BigFloat
