@@ -39,6 +39,9 @@
     # test value that causes overflow if squared
     @test PolyLog.li0(1e300 + 1im) ≈ -1.0 rtol=eps(Float64)
     @test PolyLog.li0(1.0 + 1e300im) ≈ -1.0 rtol=eps(Float64)
+    # 1/(1 - z) overflows, but Re(z/(1 - z)) = -1 (previously -Inf)
+    @test PolyLog.li0(1.0 + 1e-310im) == Complex(-1.0,  Inf)
+    @test PolyLog.li0(1.0 - 5e-324im) == Complex(-1.0, -Inf)
     # for BigFloat |1 - z|^2 may not be representable (previously NaN);
     # the exponent range of BigFloat depends on the platform
     ex = 3*(exponent(prevfloat(big(Inf)))÷4)

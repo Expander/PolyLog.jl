@@ -45,5 +45,15 @@ li0_ratio(x::Number) = x/(1 - x)
 # it is precise also for large |z|
 function li0_ratio(z::Complex)
     w = cinv(1 - z)
-    Complex(real(z*w), imag(w))
+    isfinite(w) && return Complex(real(z*w), imag(w))
+    # 1/(1 - z) overflows, e.g. for z = 1 + 1e-310i, where Re(z w) = -1:
+    # z/(1 - z) = z conj(v)/(|v|^2 2^e) with v = (1 - z)/2^e = a - i ys,
+    # where ys = y/2^e
+    u = 1 - z
+    e = exponent(max(abs(real(u)), abs(imag(u))))
+    (x, y) = reim(z)
+    a = ldexp(real(u), -e)
+    ys = ldexp(y, -e)
+    d = a*a + ys*ys
+    Complex((ldexp(x*a, -e) - ys*ys)/d, (ldexp(x*ys, -e) + ys*a)/d)
 end

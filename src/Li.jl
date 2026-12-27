@@ -143,6 +143,8 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     end
 
     if n < 0
+        # Float64 only: one component of log(z) is subnormal or underflows
+        is_log_tiny(z) && return li_wide(n, z)
         if n >= -6 && 4*abs2(one(T) - z) > 1
             return with_guard_bits(li_rational, n, z)
         end
@@ -184,6 +186,30 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     else
         li_series_unity_pos(n, z)
     end
+end
+
+# returns true if Re(log(z)) or Im(log(z)) is subnormal or underflows to
+# zero for Float64, although z is not on the real axis and z != ±i.
+# Then the other component of Li(n,z) for n < 0 may be wrong, for
+# example Re(Li(-1000,1 + 1e-200i)) = -0.0 instead of -Inf, because it is
+# determined by the tiny component of log(z), see li_wide.
+is_log_tiny(z::Complex) = false
+
+function is_log_tiny(z::Complex{Float64})
+    (x, y) = reim(z)
+    tiny = floatmin(Float64)
+    # avoid subnormal intermediate results, which are slow
+    (x > 0 && abs(y)*inv(tiny) < x) ||            # Im(log(z)) ~ y/x
+        (abs(x) == 1 && y*y < 2*tiny) ||          # Re(log(z)) ~ y^2/2
+        (abs(y) == 1 && !iszero(x) && x*x < 2*tiny) # Re(log(z)) ~ x^2/2
+end
+
+# returns Li(n,z) for n < 0, calculated with BigFloat, whose exponent
+# range is large enough to represent the tiny component of log(z), see
+# is_log_tiny
+@noinline function li_wide(n::Integer, z::Complex{Float64})::Complex{Float64}
+    li = setprecision(() -> _li(n, Complex{BigFloat}(z)), BigFloat, 64)
+    convert(Complex{Float64}, li)
 end
 
 # returns -(-1)^n of type T
@@ -349,9 +375,35 @@ end
 # expansion of Li(n,exp(l)) around l = log(-r):
 #
 # Li(n,z) = sum(k=0:Inf, (i psi)^k/k! Li(n-k,-r))
+#
+# For |z| ~ 1 the rounded r = |z| loses the relative precision of
+# L = log(|z|), for example r = 1 for z = -1 + 1e-160i, where
+# L = 5e-321.  This matters if Li(n-k,-r) is small, e.g. for even n - k
+# and r ~ 1.  Therefore, for |r - 1| < sqrt(eps), Li(n-k,-exp(L)) is
+# calculated to first order in d = L - log(r) as
+# Li(n-k,-r) + d Li(n-k-1,-r).  Otherwise, the relative error of order
+# eps/|L| is not larger than the one caused by a change of z by one ulp.
 function li_neg_axis_series(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
     r = abs(z)
-    axis_series(k -> reli(n - k, -r), n, angle(-z), q)
+    psi = angle(-z)
+    if abs(r - 1) < sqrt(eps(T))
+        d = real(clog(z)) - log(r)
+        if !iszero(d)
+            vals = T[] # vals[k+1] = Li(n-k,-r)
+            function g(k)
+                while length(vals) <= k
+                    push!(vals, reli(n - length(vals), -r))
+                end
+                vals[k + 1]
+            end
+            function f(k)
+                c = d*g(k + 1)
+                isfinite(c) ? g(k) + c : g(k)
+            end
+            return axis_series(f, n, psi, q)
+        end
+    end
+    axis_series(k -> reli(n - k, -r), n, psi, q)
 end
 
 # returns sum(k=0:Inf, (i psi)^k/k! f(k)) for n < 0, where f(k) is the

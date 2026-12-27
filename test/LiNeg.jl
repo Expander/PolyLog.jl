@@ -319,7 +319,50 @@
         end
     end
 
+    # Float64: a component of log(z) is subnormal or underflows, which
+    # determines the other component of Li(n,z), e.g. Im(log(z)) ~ y/x or
+    # Re(log(z)) ~ y^2/2 for z = 1 + iy.  The references are calculated
+    # with 3000 bits.
+    for (n, z, expected) in ((   -1, 1.0 + 1e-160im , Complex(-Inf, -1.0e160      )),
+                             (   -1, 1.0 + 1e-200im , Complex(-Inf, -1.0e200      )),
+                             (   -3, 1.0 + 1e-300im , Complex( Inf,  Inf          )),
+                             (   -6, 0.5 + 5e-324im , Complex( 9366.0, 9.34634e-319 )),
+                             (   -7, 0.5 - 5e-324im , Complex( 94586.0, -1.0787133e-317)),
+                             (   -7, 2.0 + 5e-324im , Complex( 94586.0, -2.696783e-318)),
+                             (-1000, 1.0 + 1e-200im , Complex(-Inf,  Inf          )),
+                             (-1000, 1e-300 - 1.0im , Complex(-Inf, -Inf          )),
+                             (-1000, 2.0 + 5e-324im , Complex(-Inf,  Inf          )),
+                             (-10^8, 1.0 - 1e-310im , Complex(-Inf, -Inf          )),
+                             (-10^8, 2.0 + 5e-324im , Complex(-Inf,  Inf          )),
+                             (-10^8, 1e300 + 1e-150im, Complex(-Inf, Inf          )))
+        res = PolyLog.li(n, z)
+        @test real(res) ≈ real(expected) rtol=4*eps(Float64)
+        @test imag(res) ≈ imag(expected) rtol=4*eps(Float64)
+    end
+    # BigFloat: Re(Li(n,z)) depends on log(|z|), which is lost in the
+    # rounded |z| = 1 (previously Re = 0)
+    setprecision(BigFloat, 256) do
+        for n in (-30, -1000), y in (1e-160, -1e-100)
+            z = Complex(big(-1.0), big(y))
+            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 1200)
+            res = PolyLog.li(n, z)
+            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+        end
+    end
+
     @testset "internal functions" begin
+        # one component of log(z) is subnormal or zero for Float64
+        @test  PolyLog.is_log_tiny(1e300 + 1e-10im)
+        @test  PolyLog.is_log_tiny(0.5 + 1e-308im)
+        @test !PolyLog.is_log_tiny(0.5 + 1e-307im)
+        @test !PolyLog.is_log_tiny(-0.5 + 1e-308im)
+        @test  PolyLog.is_log_tiny(-1.0 + 1e-160im)
+        @test !PolyLog.is_log_tiny(-1.0 + 1e-150im)
+        @test  PolyLog.is_log_tiny(1e-200 - 1.0im)
+        @test !PolyLog.is_log_tiny(0.0 + 1.0im)
+        @test !PolyLog.is_log_tiny(Complex{BigFloat}(1.0, 1e-200))
+
         # rounding error of pi
         @test PolyLog.pi_err(Float64) == Float64(big(pi) - Float64(pi))
         @test PolyLog.pi_err(BigFloat) == 0
