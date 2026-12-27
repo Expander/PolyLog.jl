@@ -42,7 +42,7 @@ function _reli(n::Integer, x::Real)
     x == -one(x) && return neg_eta(n, typeof(x))
 
     if n < 0
-        n >= -3 && return reli_rational(n, x)
+        n >= -3 && return with_guard_bits(reli_rational, n, x)
         with_guard_bits(reli_neg_order, n, x)
     elseif n == 0
         li0(x)
@@ -144,7 +144,7 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
 
     if n < 0
         if n >= -6 && 4*abs2(one(T) - z) > 1
-            return li_rational(n, z)
+            return with_guard_bits(li_rational, n, z)
         end
         with_guard_bits(li_neg, n, z)
     elseif n == 0
@@ -228,19 +228,12 @@ reli_inf(n::Integer, x::Real) = n == 0 ? -one(x) : (n < 0 ? zero(x) : oftype(x, 
 
 # returns f(n, z), calculated for BigFloat with log2(-n) + 8 guard
 # bits, because for n < 0 the rounding errors of log(z) are amplified by
-# up to a factor 1 - n, for example in the phase of (-n)!/(-log(z))^(1-n).
-# For complex z and -6 <= n < 0 the guard bits are omitted, because there
-# the precision is limited by li_rational, while the run-time doubles
-# (setprecision with a scoped precision).
+# up to a factor 1 - n, for example in the phase of (-n)!/(-log(z))^(1-n),
+# and the rational functions for -6 <= n <= -1 suffer from cancellations,
+# for example in the Eulerian polynomials for z ~ -1
 with_guard_bits(f, n::Integer, z::ComplexOrReal) = f(n, z)
 
-with_guard_bits(f, n::Integer, x::BigFloat) = guarded(f, n, x)
-
-function with_guard_bits(f, n::Integer, z::Complex{BigFloat})
-    n >= -6 ? f(n, z) : guarded(f, n, z)
-end
-
-function guarded(f, n::Integer, z::ComplexOrReal{BigFloat})
+function with_guard_bits(f, n::Integer, z::ComplexOrReal{BigFloat})
     guard = 8 + ndigits(n, base = 2)
     setprecision(() -> f(n, z), BigFloat, precision(BigFloat) + guard)*one(BigFloat)
 end

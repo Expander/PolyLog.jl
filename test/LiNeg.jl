@@ -258,6 +258,21 @@
     @test real(PolyLog.li( -3, zb)) ≈  ldexp(big(1.0), -ex) rtol=eps(BigFloat)
     @test real(PolyLog.li(-20, zb)) ≈ -ldexp(big(1.0), -ex) rtol=eps(BigFloat)
 
+    # BigFloat, -6 <= n <= -1: the rational functions and the series
+    # around z = 1 are calculated with guard bits (previously errors of up
+    # to 134 ulps from cancellations)
+    setprecision(BigFloat, 256) do
+        for (n, z) in ((-5, -1.0999994277954102 + 0.0010999997612088919im), (-5, -1.0804600546146463 - 0.024290557339052034im),
+                       (-4, -49.066231104957836 - 12.746467123490588im), (-3, -1.0804600546146463 - 0.024290557339052034im),
+                       (-1, -1.037109375 + 0.164306640625im), (-6, -2.0 + 0.5im), (-6, 0.9 + 0.1im), (-2, 1.3 + 0.2im))
+            zb = Complex{BigFloat}(z)
+            @test PolyLog.li(n, zb) ≈ setprecision(() -> PolyLog.li(n, zb), BigFloat, 400) rtol=2*eps(BigFloat)
+        end
+        for n in -3:-1, x in (-0.9575941562652588, -0.9990000128746033, -1.0965674309531785, 0.3)
+            @test PolyLog.reli(n, big(x)) ≈ setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400) rtol=2*eps(BigFloat)
+        end
+    end
+
     # |z| = 1 up to rounding errors
     for n in -6:-1, t in 0.6:0.1:3.1
         @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)
