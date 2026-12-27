@@ -80,7 +80,7 @@
         (-200,    -0.02         , -1.5544150387442439e234,  1),
         (-300,    -1e6          ,  4.183340455279943e267 ,  2),
     )
-        @test PolyLog.reli(n, x) ≈ expected rtol=4*eps(Float64)*c
+        @test PolyLog.reli(n, x) ≈ expected rtol=rtol_cond(c)
     end
     # n < 0 and z close to the negative real axis
     # (reference values from z A_m(z)/(1-z)^(m+1) with Eulerian polynomial A_m)
@@ -94,7 +94,7 @@
         (-200,    -50.0           - 0.1im  ,  1.559616387141489e234 + 2.781320818975631e231im ,  4),
         (-200,     -0.02          + 1e-5im , -1.5547400244634269e234 - 7.486107833705206e230im,  2),
     )
-        @test PolyLog.li(n, z) ≈ expected rtol=4*eps(Float64)*c
+        @test PolyLog.li(n, z) ≈ expected rtol=rtol_cond(c)
         @test PolyLog.li(n, conj(z)) == conj(PolyLog.li(n, z))
     end
     # generic method for other floating point types
@@ -265,11 +265,10 @@
         for (n, z) in ((-5, -1.0999994277954102 + 0.0010999997612088919im), (-5, -1.0804600546146463 - 0.024290557339052034im),
                        (-4, -49.066231104957836 - 12.746467123490588im), (-3, -1.0804600546146463 - 0.024290557339052034im),
                        (-1, -1.037109375 + 0.164306640625im), (-6, -2.0 + 0.5im), (-6, 0.9 + 0.1im), (-2, 1.3 + 0.2im))
-            zb = Complex{BigFloat}(z)
-            @test PolyLog.li(n, zb) ≈ setprecision(() -> PolyLog.li(n, zb), BigFloat, 400) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex{BigFloat}(z), 400)
         end
         for n in -3:-1, x in (-0.9575941562652588, -0.9990000128746033, -1.0965674309531785, 0.3)
-            @test PolyLog.reli(n, big(x)) ≈ setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400) rtol=2*eps(BigFloat)
+            test_vs_reference(x -> PolyLog.reli(n, x), big(x), 400)
         end
     end
 
@@ -297,25 +296,16 @@
     # because the rounding errors of log(z) are amplified by up to 1 - n
     setprecision(BigFloat, 256) do
         for n in (-7, -10, -15, -30, -100, -1000), x in (-0.004, -0.3, -0.95, -1.1, -3.0, -84.5, -280.9)
-            expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
-            @test PolyLog.reli(n, big(x)) ≈ expected rtol=2*eps(BigFloat)
+            test_vs_reference(x -> PolyLog.reli(n, x), big(x), 400)
         end
         for n in (-7, -10, -30, -100, -1000), z in (-0.95 + 0.05im, -1.05 - 0.01im, -0.5 + 0.1im, -3.0 + 0.2im, 0.3 + 0.4im)
-            zb = Complex{BigFloat}(z)
-            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
-            res = PolyLog.li(n, zb)
-            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex{BigFloat}(z), 400)
         end
         # z close to the positive real axis, where the imaginary parts of
         # the side sums of li_series_pole cancel, which is used for -n > 200
         for n in (-300, -1000, -5000), z in (1e10 + 1e-30im, 1e10 - 1e-100im, 1e-20 + 1e-100im, 1e-20 - 1e-30im,
                                              0.3 + 1e-30im, 1.0000000001 + 1e-15im, 0.999999 - 1e-15im)
-            zb = Complex{BigFloat}(z)
-            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
-            res = PolyLog.li(n, zb)
-            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex{BigFloat}(z), 400)
         end
     end
 
@@ -343,11 +333,7 @@
     # rounded |z| = 1 (previously Re = 0)
     setprecision(BigFloat, 256) do
         for n in (-30, -1000), y in (1e-160, -1e-100)
-            z = Complex(big(-1.0), big(y))
-            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 1200)
-            res = PolyLog.li(n, z)
-            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex(big(-1.0), big(y)), 1200)
         end
     end
 

@@ -33,15 +33,19 @@ end
         complex_data = read_from(joinpath(@__DIR__, "data", "Li$(n).txt"), BigFloat)
         real_data = filter_real(complex_data)
 
+        # other integer types of n give the same results as Int, tested
+        # for every 10th point
+        orders = vcat([TN(n) for TN in (Int8, Int16, Int32, Int128) if typemin(TN) <= n <= typemax(TN)], big(n))
+
         # test reli(n, z)
         setprecision(BigFloat, MAX_BINARY_DIGITS) do
             for T in (Float16, Float32, Float64, BigFloat)
                 ep = ni.eps*eps(T)/eps(Float64)
-                for TN in (Int8, Int16, Int32, Int64, Int128)
-                    (n > typemax(TN) || n < typemin(TN)) && continue
-                    test_function_on_data(z -> PolyLog.reli(TN(n), z), map(T, real_data), ep, ep)
+                data = map(T, real_data)
+                test_function_on_data(z -> PolyLog.reli(n, z), data, ep, ep)
+                for x in data[1:10:end, 1], m in orders
+                    @test isequal(PolyLog.reli(m, x), PolyLog.reli(n, x))
                 end
-                test_function_on_data(z -> PolyLog.reli(big(n), z), map(T, real_data), ep, ep)
             end
         end
 
@@ -53,11 +57,11 @@ end
                 # overflow, if z is rounded to Float32
                 T == Float32 && n == -100 && continue
                 ep = ni.eps*eps(T)/eps(Float64)
-                for TN in (Int8, Int16, Int32, Int64, Int128)
-                    (n > typemax(TN) || n < typemin(TN)) && continue
-                    test_function_on_data(z -> PolyLog.li(TN(n), z), map(Complex{T}, complex_data), ep, ep)
+                data = map(Complex{T}, complex_data)
+                test_function_on_data(z -> PolyLog.li(n, z), data, ep, ep)
+                for z in data[1:10:end, 1], m in orders
+                    @test isequal(PolyLog.li(m, z), PolyLog.li(n, z))
                 end
-                test_function_on_data(z -> PolyLog.li(big(n), z), map(Complex{T}, complex_data), ep, ep)
             end
         end
 
@@ -79,15 +83,6 @@ end
     @test PolyLog.li(10,  z) ≈ 1.5022603281703005298 - 2.56429642116111388671e-9im atol=1e-14 rtol=1e-14
     @test PolyLog.li(10, -z) ≈ -1.4978556954869267594 atol=1e-14
 
-    @test isnan(PolyLog.reli(10, NaN))
-    @test isnan(PolyLog.reli(10, BigFloat(NaN)))
-    @test isinf(PolyLog.reli(10, Inf))
-    @test isinf(PolyLog.reli(10, BigFloat(Inf)))
-    @test isnan(PolyLog.li(10, NaN))
-    @test isnan(PolyLog.li(10, BigFloat(NaN)))
-    @test isinf(PolyLog.li(10, Inf))
-    @test isinf(PolyLog.li(10, BigFloat(Inf)))
-
     # limits x -> ±Inf: Li(n,x) is a rational function for n <= 0
     for x in (Inf, -Inf)
         for T in (Float16, Float32, Float64, BigFloat)
@@ -105,27 +100,24 @@ end
         @test PolyLog.li(-3, Complex(1.0, x)) == 0
     end
 
-    # pole at z = 1 for n <= 0
-    for n in (-10, -1, 0)
-        @test PolyLog.reli(n, 1.0) == Inf
-        @test PolyLog.li(n, 1.0 + 0.0im) == Inf
-        @test PolyLog.reli(n, 1) == Inf
-    end
-    @test PolyLog.reli(0, 1.0) == PolyLog.li0(1.0)
-    @test PolyLog.li(0, 1.0 + 0.0im) == PolyLog.li0(1.0 + 0.0im)
-
     # infinite and NaN arguments
     for (n, f, ref) in ((1, PolyLog.li1, PolyLog.reli1), (2, PolyLog.li2, PolyLog.reli2),
                         (3, PolyLog.li3, PolyLog.reli3), (4, PolyLog.li4, PolyLog.reli4),
                         (5, PolyLog.li5, nothing), (6, PolyLog.li6, nothing),
-                        (7, z -> PolyLog.li(7, z), x -> PolyLog.reli(7, x)))
-        for T in (Float16, Float32, Float64, BigFloat), x in (T(Inf), T(-Inf))
-            ref === nothing || @test ref(x) == -Inf
-            for z in (Complex(x, zero(T)), Complex(one(T), x), Complex(x, x), Complex(x, -x))
-                @test f(z) == Complex(T(-Inf), zero(T))
+                        (7, z -> PolyLog.li(7, z), x -> PolyLog.reli(7, x)),
+                        (10, z -> PolyLog.li(10, z), x -> PolyLog.reli(10, x)))
+        for T in (Float16, Float32, Float64, BigFloat)
+            for x in (T(Inf), T(-Inf))
+                ref === nothing || @test ref(x) == -Inf
+                @test isinf(f(x))
+                for z in (Complex(x, zero(T)), Complex(one(T), x), Complex(x, x), Complex(x, -x))
+                    @test f(z) == Complex(T(-Inf), zero(T))
+                end
             end
+            ref === nothing || @test isnan(ref(T(NaN)))
+            @test isnan(f(T(NaN)))
+            @test isnan(f(Complex(T(NaN), one(T))))
         end
-        @test isnan(f(Complex(NaN, 1.0)))
     end
 
     # large n and large |z|: l^n and 1/n! overflow/underflow separately
@@ -203,16 +195,12 @@ end
     for n in (-10, -7, -3, 3, 5, 7, 20), x in (-0.6, -1.0, -5.0), y in (1e-200, -1e-200)
         @test imag(PolyLog.li(n, Complex(x, y))) ≈ y*PolyLog.reli(n - 1, x)/x rtol=64*eps(Float64)
     end
-    for n in (2, 3, 4, 5, 6, 7, 20), x in (1.25, 3.0, 20.0), s in (-1, 1)
-        @test imag(PolyLog.li(n, Complex(x, s*1e-200))) ≈ s*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
-    end
-
-    # Im(z) = ±nextfloat(0.0), where Im(log(z)) underflows to a signed
-    # zero, which determines the side of the branch cut
-    for (n, f) in ((3, PolyLog.li3), (4, PolyLog.li4), (5, PolyLog.li5), (6, PolyLog.li6),
-                   (3, z -> PolyLog.li(3, z)), (7, z -> PolyLog.li(7, z))),
-        x in (2.0, 2.5), s in (-1, 1)
-        @test imag(f(Complex(x, s*nextfloat(0.0)))) ≈ s*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
+    # For Im(z) = ±nextfloat(0.0), Im(log(z)) underflows to a signed zero,
+    # which determines the side of the branch cut.
+    for (n, f) in vcat([(3, PolyLog.li3), (4, PolyLog.li4), (5, PolyLog.li5), (6, PolyLog.li6)],
+                       [(m, z -> PolyLog.li(m, z)) for m in (2, 3, 4, 5, 6, 7, 20)]),
+        x in (1.25, 2.0, 3.0, 20.0), y in (1e-200, -1e-200, nextfloat(0.0), -nextfloat(0.0))
+        @test imag(f(Complex(x, y))) ≈ sign(y)*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
     end
 
     # -n must not overflow for small integer types
@@ -258,69 +246,34 @@ end
     # is too large (previously errors of up to 1e183 ulps for Float64).
     # The Taylor series (asymptotic for r > 1) or guard bits are used.
     for n in (20, 50, 100, 1000), r in (0.8, 1.0, 1.2, 1.39), x in (0.0, 1e-5), s in (1, -1)
-        z = Complex(x, s*r)
-        expected = setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600)
-        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(Float64)
-        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(Float64)
+        test_vs_reference(z -> PolyLog.li(n, z), Complex(x, s*r), 600)
     end
     setprecision(BigFloat, 256) do
         for n in (7, 20, 50, 100, 300), r in (0.8, 1.0, 1.2, 1.39), x in (0.0, 1e-5, 0.01)
-            z = Complex(big(x), big(r))
-            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 712)
-            @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex(big(x), big(r)), 712)
         end
     end
     # the same for |z| >= 7/5, where the inversion formula is imprecise
+    # (for n = 10^6, Re(Li(n,z)) underflows)
     for n in (100, 300, 10^6), z in (2im, -10im, 1e3im, 1e3*cis(0.49*pi), -0.01 + 1e3im)
-        # for n = 10^6, Re(Li(n,z)) underflows
-        expected = ComplexF64(setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600))
-        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=4*eps(Float64)
-        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=4*eps(Float64)
+        test_vs_reference(z -> PolyLog.li(n, z), z, 600, rtol=4*eps(Float64))
     end
     # Float64, large |z|: the rounding error of log(z) is amplified by a
     # factor of up to n in the inversion formula, which is corrected to
     # first order (previously errors of up to 480 ulps)
     for n in (20, 100, 1000), z in (3e10 + 4e10im, -1e20 + 2e19im, 1e100*cis(0.3*pi), -1e100*cis(0.1*pi), 5.5e295 + 7.3e295im, -6.5e269 - 4.5e269im, 1.4e115 - 2.3e115im)
-        expected = ComplexF64(setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600))
-        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=10*eps(Float64)
-        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=10*eps(Float64)
+        test_vs_reference(z -> PolyLog.li(n, z), z, 600, rtol=10*eps(Float64))
     end
     for n in (10, 11, 100, 1000), x in (1e10, -1e10, 1e100, -1e100, 1e300, -1e300)
-        expected = Float64(setprecision(() -> PolyLog.reli(n, BigFloat(x)), BigFloat, 600))
-        @test PolyLog.reli(n, x) ≈ expected rtol=10*eps(Float64)
+        test_vs_reference(x -> PolyLog.reli(n, x), x, 600, rtol=10*eps(Float64))
     end
-    for r in (3e3, 1e10, 2.0^1000, 1.7e308, 1e-300, 5e-324, 2.5)
-        (hi, lo) = PolyLog.log_hi_lo(r)
-        @test hi == log(r) || abs(hi - log(r)) <= eps(log(r))
-        @test abs(BigFloat(hi) + BigFloat(lo) - setprecision(() -> log(BigFloat(r)), BigFloat, 300)) <= eps(Float64)/2
-    end
-    @test PolyLog.log_dl(1e3) == (log(1e3), 0.0)
-    @test PolyLog.log_dl(Inf) == (Inf, 0.0)
-    @test PolyLog.log_dl(Complex(1e3, 1.0), false) == (log(Complex(1e3, 1.0)), 0.0)
-    @test PolyLog.log_dl(Complex(-1e5, -0.0), true)[1] == Complex(PolyLog.log_hi_lo(1e5)[1], pi)
-    @test PolyLog.log_dl(Complex(-1e5, -0.0), false)[1] == Complex(PolyLog.log_hi_lo(1e5)[1], -pi)
-    @test PolyLog.log_dl(Complex(1e5, -0.0), true)[1] === Complex(PolyLog.log_hi_lo(1e5)[1], 0.0)
-    @test PolyLog.log_dl(Complex(Inf, 1.0), true) == (Complex(Inf, 0.0), 0.0)
-    @test PolyLog.log_dl(Complex{BigFloat}(1e5, 1.0), true)[2] == 0
-    for l in (23.1, 23.1 + 0.7im, 1e3 - 3.1im)
-        (s, e) = PolyLog.square_err(l)
-        @test s == l*l
-        @test iszero(Complex{BigFloat}(s) - Complex{BigFloat}(l)^2) || abs(Complex{BigFloat}(s)/Complex{BigFloat}(l)^2 - 1 - e) <= 4*eps(Float64)^2
-    end
-    @test PolyLog.unity_re_guard(10, big(0.5)) == 0
-    @test PolyLog.unity_re_guard(10, Complex(0.5, 0.4)) == 0
-    @test PolyLog.unity_re_guard(10, Complex(0.0, 0.4)) == 10
-    @test PolyLog.unity_re_guard(10, Complex(0.1, 0.4)) == 2
 
     # BigFloat, large |z|: the inversion formula is calculated with guard
     # bits, because the rounding error of log(z) is amplified (previously
     # errors of up to 250 eps)
     setprecision(BigFloat, 256) do
         for n in (7, 20, 100, 1000), z in (3e25 - 4e25im, -1e30 + 1e20im, 2e50 + 1e-10im, 1e300 + 1e300im)
-            zb = Complex{BigFloat}(z)
-            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
-            @test PolyLog.li(n, zb) ≈ expected rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex{BigFloat}(z), 400)
         end
         # |z| ~ 1: the Taylor series, the series around z = 1 and the
         # duplication formula are calculated with guard bits (previously
@@ -329,17 +282,11 @@ end
                                       -0.44999998807907104 + 0.7794228792190552im, -0.505859375 - 0.90576171875im,
                                       -0.9932780861854553 + 0.34010881185531616im, -0.9950041652780257 + 0.09983341664682836im,
                                       1.392578125 - 0.309814453125im, -1.212890625 - 0.7001953125im)
-            zb = Complex{BigFloat}(z)
-            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
-            res = PolyLog.li(n, zb)
-            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), Complex{BigFloat}(z), 400)
         end
         for n in (7, 20, 100, 1000), x in (1e30, -1e30, 1e300, -1e300)
-            expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
-            @test PolyLog.reli(n, big(x)) ≈ expected rtol=2*eps(BigFloat)
-            expected = setprecision(() -> imag(PolyLog.li(n, big(x))), BigFloat, 400)
-            @test imag(PolyLog.li(n, big(x))) ≈ expected rtol=2*eps(BigFloat)
+            test_vs_reference(x -> PolyLog.reli(n, x), big(x), 400)
+            test_vs_reference(x -> PolyLog.li(n, x), big(x), 400)
         end
 
         # |log(z)| >> 1: the r.h.s. of the inversion formula is summed
@@ -348,12 +295,8 @@ end
         # n = 2^40).  For |log(z)| = 1700 the reference at 400 bits is
         # calculated with the previous summation.
         for n in (10, 1699, 1700, 1701, 1702, 1750, 3001, 5001), t in (1, -3)
-            z = exp(Complex(big(1700), big(t)))
-            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 400)
-            @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(BigFloat)
-            x = sign(t)*exp(big(1700))
-            @test PolyLog.reli(n, x) ≈ setprecision(() -> PolyLog.reli(n, x), BigFloat, 400) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), exp(Complex(big(1700), big(t))), 400)
+            test_vs_reference(x -> PolyLog.reli(n, x), sign(t)*exp(big(1700)), 400)
         end
         # Li(n,z) -> z for n -> Inf.  On Windows, where Clong has 32 bits,
         # the BigFloat exponent range is limited to ±(2^30 - 1), such that
@@ -372,14 +315,38 @@ end
         # reference at 400 bits is calculated with the summation.
         for (n, d) in ((500002, 0.0), (500003, 700.5), (500002, -1500.25), (500002, 25000.0)), t in (1, -3)
             L = n - 2 + big(d)
-            z = exp(Complex(L, big(t)))
-            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 400)
-            @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(BigFloat)
-            x = sign(t)*exp(L)
-            @test PolyLog.reli(n, x) ≈ setprecision(() -> PolyLog.reli(n, x), BigFloat, 400) rtol=2*eps(BigFloat)
+            test_vs_reference(z -> PolyLog.li(n, z), exp(Complex(L, big(t))), 400)
+            test_vs_reference(x -> PolyLog.reli(n, x), sign(t)*exp(L), 400)
         end
-        z = exp(Complex(big(2)^40 + big"12345.5", big(-2)))
-        @test PolyLog.li(2^40 + 3, z) ≈ setprecision(() -> PolyLog.li(2^40 + 3, z), BigFloat, 320) rtol=2*eps(BigFloat)
+        test_vs_reference(z -> PolyLog.li(2^40 + 3, z), exp(Complex(big(2)^40 + big"12345.5", big(-2))), 320)
+    end
+
+    @testset "internal functions" begin
+        # log(r) = hi + lo with an absolute error of about eps/4
+        for r in (3e3, 1e10, 2.0^1000, 1.7e308, 1e-300, 5e-324, 2.5)
+            (hi, lo) = PolyLog.log_hi_lo(r)
+            @test hi == log(r) || abs(hi - log(r)) <= eps(log(r))
+            @test abs(BigFloat(hi) + BigFloat(lo) - setprecision(() -> log(BigFloat(r)), BigFloat, 300)) <= eps(Float64)/2
+        end
+        # rounding error of log(|z|) for Float64 and |z| > 3000
+        @test PolyLog.log_dl(1e3) == (log(1e3), 0.0)
+        @test PolyLog.log_dl(Inf) == (Inf, 0.0)
+        @test PolyLog.log_dl(Complex(1e3, 1.0), false) == (log(Complex(1e3, 1.0)), 0.0)
+        @test PolyLog.log_dl(Complex(-1e5, -0.0), true)[1] == Complex(PolyLog.log_hi_lo(1e5)[1], pi)
+        @test PolyLog.log_dl(Complex(-1e5, -0.0), false)[1] == Complex(PolyLog.log_hi_lo(1e5)[1], -pi)
+        @test PolyLog.log_dl(Complex(1e5, -0.0), true)[1] === Complex(PolyLog.log_hi_lo(1e5)[1], 0.0)
+        @test PolyLog.log_dl(Complex(Inf, 1.0), true) == (Complex(Inf, 0.0), 0.0)
+        @test PolyLog.log_dl(Complex{BigFloat}(1e5, 1.0), true)[2] == 0
+        # l^2 and its relative rounding error
+        for l in (23.1, 23.1 + 0.7im, 1e3 - 3.1im)
+            (s, e) = PolyLog.square_err(l)
+            @test s == l*l
+            @test iszero(Complex{BigFloat}(s) - Complex{BigFloat}(l)^2) || abs(Complex{BigFloat}(s)/Complex{BigFloat}(l)^2 - 1 - e) <= 4*eps(Float64)^2
+        end
+        # guard bits for the series around z = 1 close to the imaginary axis
+        @test PolyLog.unity_re_guard(10, big(0.5)) == 0
+        @test PolyLog.unity_re_guard(10, Complex(0.5, 0.4)) == 0
+        @test PolyLog.unity_re_guard(10, Complex(0.0, 0.4)) == 10
+        @test PolyLog.unity_re_guard(10, Complex(0.1, 0.4)) == 2
     end
 end

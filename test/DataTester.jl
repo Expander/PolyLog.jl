@@ -89,3 +89,15 @@ function test_value_for_types(f, x, expected; rtol = 0, complex = false)
     @test f(c(Rational{Int}(x))) == f(c(Float64(x)))
     @test f(c(Int(x))) == f(c(Float64(x)))
 end
+
+# compare f(z) with the reference f(z) calculated with ref_prec bits, the
+# real and imaginary parts separately.  For z of a type other than
+# BigFloat, the reference is calculated from big(z) and rounded to the
+# type of f(z).
+function test_vs_reference(f, z, ref_prec; rtol = 2*eps(real(float(typeof(z)))))
+    res = f(z)
+    expected = setprecision(() -> f(real(typeof(z)) == BigFloat ? z : big(z)), BigFloat, ref_prec)
+    expected = oftype(res, expected)
+    @test real(res) ≈ real(expected) rtol=rtol
+    res isa Complex && @test imag(res) ≈ imag(expected) rtol=rtol
+end

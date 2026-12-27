@@ -108,14 +108,11 @@ end
     # of up to 27 ulps)
     setprecision(BigFloat, 256) do
         for x in (-0.9964492321014404, -0.9533947873847448, -1.0063529014587402, 0.3)
-            @test PolyLog.reli2(big(x)) ≈ setprecision(() -> PolyLog.reli2(big(x)), BigFloat, 400) rtol=2*eps(BigFloat)
+            test_vs_reference(PolyLog.reli2, big(x), 400)
         end
         for z in (0.6833856701850891 - 1.2202728986740112im, 0.7285595501349256 - 0.9624552364536484im,
                   0.11753739863321208 - 0.9930684668856108im, 2.0 + 3.0im)
-            zb = Complex{BigFloat}(z)
-            expected = setprecision(() -> PolyLog.li2(zb), BigFloat, 400)
-            @test real(PolyLog.li2(zb)) ≈ real(expected) rtol=2*eps(BigFloat)
-            @test imag(PolyLog.li2(zb)) ≈ imag(expected) rtol=2*eps(BigFloat)
+            test_vs_reference(PolyLog.li2, Complex{BigFloat}(z), 400)
         end
     end
 end

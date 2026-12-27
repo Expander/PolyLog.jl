@@ -1,12 +1,7 @@
 @testset "zeta" begin
-    @test typeof(PolyLog.zeta(1, Float16)) == Float16
-    @test typeof(PolyLog.zeta(1, Float32)) == Float32
-    @test typeof(PolyLog.zeta(1, Float64)) == Float64
-    @test typeof(PolyLog.zeta(1, BigFloat)) == BigFloat
-    @test typeof(PolyLog.zeta(2, Float16)) == Float16
-    @test typeof(PolyLog.zeta(2, Float32)) == Float32
-    @test typeof(PolyLog.zeta(2, Float64)) == Float64
-    @test typeof(PolyLog.zeta(2, BigFloat)) == BigFloat
+    for T in (Float16, Float32, Float64, BigFloat), n in (1, 2)
+        @test PolyLog.zeta(n, T) isa T
+    end
 
     @test PolyLog.zeta(-263, Float64) == Inf
     @test PolyLog.zeta(-262, Float64) == 0.0

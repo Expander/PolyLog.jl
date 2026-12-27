@@ -4,10 +4,9 @@
     @test_throws DomainError PolyLog.harmonic(0, Float64)
     @test_throws DomainError PolyLog.harmonic(0, BigFloat)
 
-    @test typeof(PolyLog.harmonic(1, Float16)) == Float16
-    @test typeof(PolyLog.harmonic(1, Float32)) == Float32
-    @test typeof(PolyLog.harmonic(1, Float64)) == Float64
-    @test typeof(PolyLog.harmonic(1, BigFloat)) == BigFloat
+    for T in (Float16, Float32, Float64, BigFloat)
+        @test PolyLog.harmonic(1, T) isa T
+    end
 
     @test PolyLog.harmonic( 1, Float64) == 1.0
     @test PolyLog.harmonic( 2, Float64) == 3/2
