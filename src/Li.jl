@@ -167,6 +167,11 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         # many terms are summed, where z^k has a relative rounding error of
         # order k eps
         li_series_taylor_guarded(n, z)
+    elseif use_taylor_large(n, z)
+        # The inversion formula and li_series_unity_pos have an absolute
+        # error of order eps |Li(n,z)|, which is too large for the small
+        # real part close to z = ±i r, Re(Li(n,z)) ~ -r^2/2^n.
+        li_series_taylor_guarded(n, z)
     elseif abs2(z) >= (7/5)^2
         log_guarded(() -> oddsgn(n, T)*li_series_taylor(n, cinv(z)) + li_rem(n, z), n, z)
     elseif 2*real(z) < -abs(z)
@@ -186,6 +191,43 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     else
         li_series_unity_pos(n, z)
     end
+end
+
+# returns true if for n > 6 and |z| > 3/4 the Taylor series
+# sum(k=1:Inf, z^k/k^n) is fast and precise.  Its terms are calculated
+# with small relative errors, so for z ~ ±i it yields the small real
+# part Re(Li(n,z)) ~ -|z|^2/2^n precisely, in contrast to
+# li_series_unity_pos and the inversion formula.  For |z| > 1 the series
+# is asymptotic: its terms decrease up to k ~ n/log(|z|), and from the
+# integral representation
+#
+# Li(n,z) = 1/(n-1)! int(t=0:Inf, t^(n-1) z/(exp(t) - z))
+#
+# the truncated series differs from Li(n,z) by the contribution of
+# t < log(|z|), which is of order log(|z|)^n/n!/|1 - exp(i arg(z))|.
+# Therefore, for |z| > 1 the series is used only for |arg(z)| > pi/4,
+# away from the branch cut, where |1 - exp(i arg(z))| > 0.765, and if
+# (2 log(|z|))^n/n!/0.765 < eps |z|^2, such that the error is small
+# compared to the real part.  Furthermore, the terms
+# must become negligible compared to the real part, i.e. smaller than
+# 2^(-p-n) with p guard bits included, well before they start to grow.
+function use_taylor_large(n::Integer, z::Complex{T})::Bool where T
+    a = abs(z)
+    is_taylor_slow(n, a, 1) && return false
+    a <= 1 && return true
+    real(z) < abs(imag(z)) || return false
+    nf = Float64(n)
+    L = log(Float64(a))
+    # Stirling: log(n!) >= n log(n) - n
+    nf*log(2*L) - (nf*log(nf) - nf) - log(0.765) < log(Float64(eps(T))) + 2*L || return false
+    # number of terms K with |z|^K/K^n < 2^(-p-n), where p includes the
+    # guard bits of li_series_taylor_guarded
+    p = Float64(precision(T)) + (issimplefloat(T) ? 0 : 32) + nf
+    K = exp2(p/nf)
+    for i in 1:4
+        K = exp2((p + K*L/log(2.0))/nf)
+    end
+    K < nf/(2*L)
 end
 
 # returns true if Re(log(z)) or Im(log(z)) is subnormal or underflows to
@@ -677,10 +719,26 @@ li_series_unity_pos(n::Integer, z::ComplexOrReal) = li_series_unity_pos_sum(n, z
 # Method for BigFloat, calculated with guard bits, because the terms sum
 # up to order exp(|log(z)|), while |Li(n,z)| may be smaller, for example
 # for z ~ 0.9 exp(2 pi i/3), where up to 4 digits are lost
+#
+# For z close to the imaginary axis, the real part of Li(n,z) is of
+# order |Re(z)| + 2^(-n) |z|, while the absolute error of the sum is of
+# order eps |Li(n,z)|.  Therefore, min(n, log2(|z|/|Re(z)|)) additional
+# guard bits are used.
 function li_series_unity_pos(n::Integer, z::ComplexOrReal{BigFloat})
-    guard = 8 + ceil(Int, 3/2*Float64(abs(clog(z))))
+    guard = 8 + ceil(Int, 3/2*Float64(abs(clog(z)))) + unity_re_guard(n, z)
     li = setprecision(() -> li_series_unity_pos_sum(n, z), BigFloat, precision(BigFloat) + guard)
     li*one(BigFloat) # round to working precision
+end
+
+# returns the number of guard bits for the real part of Li(n,z) close
+# to the imaginary axis, see li_series_unity_pos
+unity_re_guard(n::Integer, x::Real) = 0
+
+function unity_re_guard(n::Integer, z::Complex)
+    (x, y) = (abs(Float64(real(z))), abs(Float64(imag(z))))
+    x >= y && return 0
+    iszero(x) && return Int(min(n, 4096))
+    Int(min(n, max(0, ceil(Int, log2(y/x)))))
 end
 
 # returns Li(n,z) for n > 0 and z ~ 1, see li_series_unity_pos
@@ -727,14 +785,13 @@ end
 is_taylor_slow(n::Integer, x::Real, m) = n < 20
 
 # The Taylor series needs approximately min(1/eps^(1/n), log(eps)/log(|x|))
-# terms. The run-time of li_series_unity_pos is dominated by the
-# calculation of approximately n zeta values. The run-time of one zeta
-# value in units of one term of li_series_taylor_guarded was measured to
-# be approximately p^2/150 for p = 128,...,1024 bits.
+# terms. The run-time of li_series_unity_pos in units of one term of
+# li_series_taylor_guarded was measured to be between p/2 and 10 p for
+# p = 128,...,1024 bits, depending on n.
 function is_taylor_slow(n::Integer, x::BigFloat, m)
     p = Float64(precision(BigFloat)) # working precision, not the one of x
     nterms = min(exp2(p/n), p*log(2.0)/abs(log(abs(Float64(x))))) # Inf for |x| = 1
-    nterms > m*n*p^2/150
+    nterms > m*p/2
 end
 
 # returns li_series_taylor(n, z), calculated with additional guard bits
@@ -1234,6 +1291,7 @@ function li_series_taylor(n::Integer, z::ComplexOrReal)
     sum = z
     zn = z
     ez = 0 # z^k = zn*2^ez
+    nconst = 0 # number of subsequent terms that did not change the sum
 
     for k in 2:max_n(typeof(n))
         if n < 0 && issimplefloat(real(z)) && maxabs(zn) < 2.0^-500
@@ -1260,7 +1318,14 @@ function li_series_taylor(n::Integer, z::ComplexOrReal)
         !isfinite(term) && return sum + term
         old_sum = sum
         sum += term
-        sum == old_sum && break
+        # For z = ±i r, every second term has an exactly vanishing real
+        # or imaginary part, so a single unchanged sum is not sufficient.
+        if sum == old_sum
+            nconst += 1
+            nconst >= 2 && break
+        else
+            nconst = 0
+        end
     end
 
     sum

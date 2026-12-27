@@ -253,6 +253,36 @@ end
     @test PolyLog.signed_n(-Int128(2)^100) == -big(2)^100
     @test PolyLog.reli(Int128(typemin(Int)), 0.5) === PolyLog.reli(typemin(Int), 0.5)
 
+    # z ~ ±i r with 3/4 < r < 7/5: Re(Li(n,z)) ~ -r^2/2^n is small, so
+    # the absolute error of order eps |Li(n,z)| of the series around z = 1
+    # is too large (previously errors of up to 1e183 ulps for Float64).
+    # The Taylor series (asymptotic for r > 1) or guard bits are used.
+    for n in (20, 50, 100, 1000), r in (0.8, 1.0, 1.2, 1.39), x in (0.0, 1e-5), s in (1, -1)
+        z = Complex(x, s*r)
+        expected = setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600)
+        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(Float64)
+        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(Float64)
+    end
+    setprecision(BigFloat, 256) do
+        for n in (7, 20, 50, 100, 300), r in (0.8, 1.0, 1.2, 1.39), x in (0.0, 1e-5, 0.01)
+            z = Complex(big(x), big(r))
+            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 712)
+            @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(BigFloat)
+        end
+    end
+    # the same for |z| >= 7/5, where the inversion formula is imprecise
+    for n in (100, 300, 10^6), z in (2im, -10im, 1e3im, 1e3*cispi(0.49), -0.01 + 1e3im)
+        # for n = 10^6, Re(Li(n,z)) underflows
+        expected = ComplexF64(setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600))
+        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=4*eps(Float64)
+        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=4*eps(Float64)
+    end
+    @test PolyLog.unity_re_guard(10, big(0.5)) == 0
+    @test PolyLog.unity_re_guard(10, Complex(0.5, 0.4)) == 0
+    @test PolyLog.unity_re_guard(10, Complex(0.0, 0.4)) == 10
+    @test PolyLog.unity_re_guard(10, Complex(0.1, 0.4)) == 2
+
     # BigFloat, large |z|: the inversion formula is calculated with guard
     # bits, because the rounding error of log(z) is amplified (previously
     # errors of up to 250 eps)
