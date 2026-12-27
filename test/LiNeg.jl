@@ -273,6 +273,21 @@
         end
     end
 
+    # -6 <= n <= -1: rational function in t = (1 + z)/(1 - z) without
+    # cancellations for z ~ -1 (previously errors of up to 10^9 ulps for
+    # even n, where Li(n,-1) = 0, and 15 ulps for odd n)
+    @test real(PolyLog.li(-2, -1.0 + 1.0e-5im))                                ≈  6.250000000312501e-12  rtol=2*eps(Float64)
+    @test imag(PolyLog.li(-2, -1.0 + 1.0e-5im))                                ≈ -1.25e-6                rtol=2*eps(Float64)
+    @test real(PolyLog.li(-3, -0.999999 + 9.999990061689908e-9im))             ≈  0.12499999999987502    rtol=2*eps(Float64)
+    @test real(PolyLog.li(-4, -1.0 + 1.0e-5im))                                ≈ -1.2500000002031252e-11 rtol=2*eps(Float64)
+    @test imag(PolyLog.li(-4, -1.0 + 1.0e-5im))                                ≈  2.5000000000937502e-6  rtol=2*eps(Float64)
+    @test real(PolyLog.li(-5, -1.0009765625 + 0.0007071495056152344im))        ≈ -0.24999975873437183    rtol=2*eps(Float64)
+    @test real(PolyLog.li(-6, -1.0000007071067811 + 7.071067811865476e-7im))   ≈  7.513009549493489e-7   rtol=2*eps(Float64)
+    @test imag(PolyLog.li(-6, -1.0000007071067811 + 7.071067811865476e-7im))   ≈ -7.513004237600439e-7   rtol=2*eps(Float64)
+    @test real(PolyLog.li(-6, -99.99994659423828 + 0.09999998658895493im))     ≈  0.004289561797056526   rtol=2*eps(Float64)
+    @test PolyLog.reli(-3, -0.999)                                             ≈  0.12499987487492967    rtol=2*eps(Float64)
+    @test PolyLog.reli(-3, -1.0965674309531785)                                ≈  0.12394093620473098    rtol=4*eps(Float64)
+
     # |z| = 1 up to rounding errors
     for n in -6:-1, t in 0.6:0.1:3.1
         @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)

@@ -42,7 +42,7 @@ function _reli(n::Integer, x::Real)
     x == -one(x) && return neg_eta(n, typeof(x))
 
     if n < 0
-        n >= -3 && return with_guard_bits(reli_rational, n, x)
+        n >= -3 && return with_guard_bits(li_rational, n, x)
         with_guard_bits(reli_neg_order, n, x)
     elseif n == 0
         li0(x)
@@ -404,46 +404,64 @@ function reli_neg_order(n::Integer, x::Real)
     end
 end
 
-# returns Li(n,x) for -3 <= n <= -1 and real x as a rational function,
-# see li_rational.  The quotients are ordered such that they do not
-# overflow for large |x|.
-function reli_rational(n::Integer, x::Real)
-    y = inv(1 - x)
-    p = x*y*y # Li(-1,x)
-    if n == -1
-        p
-    elseif n == -2
-        p*((1 + x)*y)
-    else # n == -3
-        p*(1 + 6*p)
+# returns Li(n,z) for -6 <= n <= -1 as a rational function, written in
+# terms of t = (1 + z)/(1 - z) as
+#
+# Li(-m,z) = z/(1 - z)^2 F(m,t)
+#
+# where F(m,t) is a polynomial of degree m - 1 in t, which is even (odd)
+# for odd (even) m, such that Li(-m,1/z) = (-1)^(m+1) Li(-m,z) holds
+# exactly.  F(m,t) is evaluated in the product form
+#
+# F(m,t) = c t^(1 - m%2) prod(k, s - s_k),  s = t^2
+#
+# with real roots 0 < s_k < 1.  For |s - 1| < |s| the factors are
+# calculated as q + (1 - s_k), where q = s - 1 = 4z/(1 - z)^2 is precise
+# for z ~ 0.  In contrast to the Eulerian polynomials in
+# Li(-m,z) = z P(m,z)/(1 - z)^(m + 1), there are no cancellations for
+# z ~ -1, and in contrast to the series expansions, the imaginary part is
+# precise for z close to the negative real axis.  Must not be used for
+# complex z ~ 1, where t is large.
+function li_rational(n::Integer, z::ComplexOrReal{T}) where T
+    w = cinv(1 - z)
+    t = rational_t(z, w)
+    p = (z/(1 - z))*w # z/(1 - z)^2 = Li(-1,z), does not overflow
+    n == -1 && return p
+    n == -2 && return p*t
+    s = t*t
+    q = 4*p # s - 1
+    useq = abs2(q) < abs2(s)
+    f = if n == -3
+        (useq ? fma_re(3, q, 2) : fma_re(3, s, -1))/2
+    elseif n == -4
+        t*(useq ? fma_re(3, q, 1) : fma_re(3, s, -2))
+    elseif n == -5
+        r = sqrt(convert(T, 105))
+        s1 = (15 - r)/30 # 1 - s1 = s2
+        s2 = (15 + r)/30 # 1 - s2 = s1
+        convert(T, 15)/2*(useq ? (q + s2)*(q + s1) : (s - s1)*(s - s2))
+    else # n == -6
+        r = sqrt(convert(T, 540))
+        s1 = (60 - r)/90
+        s2 = (60 + r)/90
+        if useq
+            convert(T, 45)/2*(t*((q + (30 + r)/90)*(q + (30 - r)/90)))
+        else
+            convert(T, 45)/2*(t*((s - s1)*(s - s2)))
+        end
     end
+    p*f
 end
 
-# returns Li(n,z) for -6 <= n <= -1 as a rational function:
-#
-# Li(-m,z) = z P(m,z)/(1 - z)^(m + 1)
-#
-# where P(m,z) are the Eulerian polynomials.  In contrast to the series
-# expansions, the imaginary part is precise for z close to the negative
-# real axis.  Must not be used for z ~ 1, where 1 - 1/z is imprecise.
-function li_rational(n::Integer, z::Complex{T})::Complex{T} where T
-    # Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly for n < 0
-    (z, sgn) = abs2(z) > one(T) ? (cinv(z), oddsgn(n, T)) : (z, one(T))
-    p = if n == -1
-        one(z)
-    elseif n == -2
-        1 + z
-    elseif n == -3
-        1 + z*(4 + z)
-    elseif n == -4
-        (1 + z)*(1 + z*(10 + z))
-    elseif n == -5
-        1 + z*(26 + z*(66 + z*(26 + z)))
-    else # n == -6
-        (1 + z)*(1 + z*(56 + z*(246 + z*(56 + z))))
-    end
-    sgn*z*p*cinv(one(T) - z)^Int(1 - n)
-end
+# returns t = (1 + z)/(1 - z), given w = 1/(1 - z), where Im(t) = 2 Im(w)
+# is precise for z close to the real axis, and Re(t) is precise for
+# z ~ -1
+rational_t(x::Real, w::Real) = (1 + x)*w
+rational_t(z::Complex, w::Complex) = Complex((1 + real(z))*real(w) - imag(z)*imag(w), 2*imag(w))
+
+# returns a*s + b, where the real part is rounded only once
+fma_re(a, s::Real, b) = fma(convert(typeof(s), a), s, convert(typeof(s), b))
+fma_re(a, s::Complex, b) = Complex(fma_re(a, real(s), b), a*imag(s))
 
 # returns r.h.s. of inversion formula for complex z:
 #
@@ -948,6 +966,7 @@ end
 # overflows or underflows if |z|^2 is not representable, so z is scaled
 # by a power of 2, which does not change the result otherwise.
 cinv(z::Complex) = inv(z)
+cinv(x::Real) = inv(x)
 
 function cinv(z::Complex{BigFloat})
     a = maxabs(z)
