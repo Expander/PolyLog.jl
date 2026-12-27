@@ -51,7 +51,7 @@ end
 
 
 # series expansion of Li2(z) for |z| <= 1 and Re(z) <= 0.5
-# in terms of u = -log(1-z)
+# in terms of u = -log(1-z), precise for |u| <= 1.05
 function li2_approx(u::ComplexF64)::ComplexF64
     B = (
         - 1.0/4,
@@ -77,6 +77,45 @@ function li2_approx(u::ComplexF64)::ComplexF64
         u2*B[4] +
         u4*(B[5] + u2*B[6]) +
         u4*u4*(B[7] + u2*B[8] + u4*(B[9] + u2*B[10]))
+    )))
+end
+
+
+# series expansion of Li2(z) in terms of u = -log(1-z) for |u| <= 2,
+# including terms up to u^31 (truncation error < 1e-17 for |u| <= 2)
+function li2_approx_wide(u::ComplexF64)::ComplexF64
+    B = (
+        - 1.0/4,
+          1.0/36,
+        - 1.0/3600,
+          1.0/211680,
+        - 1.0/10886400,
+          1.0/526901760,
+        - 4.0647616451442255e-11,
+          8.9216910204564526e-13,
+        - 1.9939295860721076e-14,
+          4.5189800296199182e-16,
+        - 1.0356517612181247e-17,
+          2.3952186210261867e-19,
+        - 5.5817858743250093e-21,
+          1.3091507554183213e-22,
+        - 3.0874198024267403e-24,
+          7.3159756527022034e-26
+    )
+
+    u2 = u*u
+    u4 = u2*u2
+    u8 = u4*u4
+
+    u +
+    u2*(B[1] +
+    u *(B[2] +
+    u2*(
+        B[3] +
+        u2*B[4] +
+        u4*(B[5] + u2*B[6]) +
+        u8*(B[7] + u2*B[8] + u4*(B[9] + u2*B[10])) +
+        u8*u8*(B[11] + u2*B[12] + u4*(B[13] + u2*B[14]) + u8*(B[15] + u2*B[16]))
     )))
 end
 
@@ -133,7 +172,16 @@ _reli2(x::Float16) = oftype(x, _reli2(Float32(x)))
 
 _reli2(x::Float32) = oftype(x, _reli2(Float64(x)))
 
-function _reli2(x::T)::T where T
+# for BigFloat the series of reli2_approx are summed with guard bits,
+# such that the rounding errors of the many terms do not accumulate
+function _reli2(x::BigFloat)
+    li2 = setprecision(() -> reli2_impl(x), BigFloat, precision(BigFloat) + 8)
+    li2*one(BigFloat) # round to working precision
+end
+
+_reli2(x::Real) = reli2_impl(x)
+
+function reli2_impl(x::T)::T where T
     isinf(x) && return oftype(x, -Inf)
 
     # transform to [0, 1/2]
@@ -203,7 +251,16 @@ _li2(z::ComplexF16) = oftype(z, _li2(ComplexF32(z)))
 
 _li2(z::ComplexF32) = oftype(z, _li2(ComplexF64(z)))
 
-function _li2(z::Complex{T})::Complex{T} where T
+# for BigFloat the series of li2_approx are summed with guard bits, see
+# _reli2
+function _li2(z::Complex{BigFloat})
+    li2 = setprecision(() -> li2_impl(z), BigFloat, precision(BigFloat) + 8)
+    li2*one(BigFloat) # round to working precision
+end
+
+_li2(z::Complex) = li2_impl(z)
+
+function li2_impl(z::Complex{T})::Complex{T} where T
     isnan(z) && return oftype(z, NaN)
     isinf(z) && return oftype(z, -Inf)
 
@@ -219,10 +276,23 @@ function _li2(z::Complex{T})::Complex{T} where T
         nz = abs2(z)
 
         if nz < eps(T)
-            z*(one(T) + one(T)/4*z)
+            return z*(one(T) + one(T)/4*z)
+        elseif issimplefloat(T)
+            # the series in u is precise for |u| <= 2, also for |z| ~ 1
+            # and Re(z) ~ 1/2, where the inversion formula below suffers
+            # from cancellations
+            # (|u| <= 2 requires |1 - z|^2 <= exp(4) ~ 54.6)
+            if (one(T) - rz)^2 + iz^2 <= 54
+                u = _li1(z)
+                nu = abs2(u)
+                nu <= 1.1 && return li2_approx(u)
+                nu <= 4 && return li2_approx_wide(u)
+            end
         elseif rz <= one(T)/2 && nz <= one(T)
-            li2_approx(_li1(z))
-        elseif rz > one(T)/2 && nz/2 <= rz # avoids overflow of 2*rz
+            return li2_approx(_li1(z))
+        end
+
+        if rz > one(T)/2 && nz/2 <= rz # avoids overflow of 2*rz
             l = -clog(z)
             -li2_approx(l) - l*_li1(z) + zeta2(T)
         else # |z| > 1 and |z - 1| > 1

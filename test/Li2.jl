@@ -93,4 +93,29 @@ end
     @test PolyLog.li2(1.7e308 - 1e5im) ≈ -251852.80163509981 - 2229.6726168392873im rtol=4*eps(Float64)
     @test PolyLog.li(2, 1e308 + 1.0im) ≈ -251476.34130807768 + 2228.0055990239632im rtol=4*eps(Float64)
     @test PolyLog.li2(ComplexF32(3f38 + 1im)) ≈ ComplexF32(-3921.4106767090691 + 278.33519996701087im) rtol=4*eps(Float32)
+
+    # |z| ~ 1 and Re(z) ~ 1/2: series in u = -log(1 - z) instead of the
+    # inversion formula, whose real part suffers from cancellations
+    # (previously errors of up to 40 ulps)
+    @test real(PolyLog.li2(0.4396899058455329 - 0.9131185716722678im))  ≈  0.19630791348661972 rtol=4*eps(Float64)
+    @test imag(PolyLog.li2(0.4396899058455329 - 0.9131185716722678im))  ≈ -1.0261618194716422  rtol=2*eps(Float64)
+    @test real(PolyLog.li2(0.500000005 + 1.0im))                        ≈  0.2033537654113755  rtol=4*eps(Float64)
+    @test real(PolyLog.li2(0.6833856701850891 - 1.2202728986740112im))  ≈  0.22258946930814721 rtol=4*eps(Float64)
+    @test real(PolyLog.li2(1.0 + 1.7320508075688772im))                 ≈  0.10409384998227281 rtol=4*eps(Float64)
+    @test imag(PolyLog.li2(1.0 + 1.7320508075688772im))                 ≈  1.9345777171598457  rtol=2*eps(Float64)
+
+    # BigFloat: the series are summed with guard bits (previously errors
+    # of up to 27 ulps)
+    setprecision(BigFloat, 256) do
+        for x in (-0.9964492321014404, -0.9533947873847448, -1.0063529014587402, 0.3)
+            @test PolyLog.reli2(big(x)) ≈ setprecision(() -> PolyLog.reli2(big(x)), BigFloat, 400) rtol=2*eps(BigFloat)
+        end
+        for z in (0.6833856701850891 - 1.2202728986740112im, 0.7285595501349256 - 0.9624552364536484im,
+                  0.11753739863321208 - 0.9930684668856108im, 2.0 + 3.0im)
+            zb = Complex{BigFloat}(z)
+            expected = setprecision(() -> PolyLog.li2(zb), BigFloat, 400)
+            @test real(PolyLog.li2(zb)) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(PolyLog.li2(zb)) ≈ imag(expected) rtol=2*eps(BigFloat)
+        end
+    end
 end
