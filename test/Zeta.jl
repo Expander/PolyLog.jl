@@ -39,8 +39,8 @@
     @test PolyLog.zeta(   8, BigFloat) ≈ big(pi)^8/9450    rtol=10*eps(BigFloat)
     @test PolyLog.zeta(  10, BigFloat) ≈ big(pi)^10/93555  rtol=10*eps(BigFloat)
 
-    # zeta(n) for odd n < 0 and even n > 0 from cached Bernoulli
-    # numbers, compared to MPFR
+    # zeta(n) for odd n < 0 from cached Bernoulli numbers, compared to
+    # MPFR
     for prec in (53, 256, 400)
         setprecision(BigFloat, prec) do
             for n in vcat(-99:2:-1, -1021, -1023, -1025)
@@ -49,13 +49,20 @@
             end
         end
     end
+    # zeta(n) for n > 2 from the Euler-Maclaurin formula, compared to MPFR
     for prec in (2, 53, 256, 1100)
         setprecision(BigFloat, prec) do
-            for n in vcat(2:2:100, 1020, 1022, 1024)
+            for n in unique(vcat(2:101, 1020:1025, prec:prec + 1))
                 @test PolyLog.zeta(n, BigFloat) ≈ PolyLog.zeta_mpfr(n) rtol=2*eps(BigFloat)
                 @test precision(PolyLog.zeta(n, BigFloat)) == prec
             end
         end
+    end
+    setprecision(BigFloat, 256) do
+        @test PolyLog.zeta_euler_maclaurin(big(10)^30 + 1) == 1
+        @test PolyLog.zeta_euler_maclaurin_terms(  3, 266) == (78, true)
+        @test PolyLog.zeta_euler_maclaurin_terms( 61, 266) == (21, false)
+        @test PolyLog.zeta_euler_maclaurin_terms(255, 266) == (3, false)
     end
     @test PolyLog.zeta(Int8(-127), BigFloat) == PolyLog.zeta(-127, BigFloat)
     @test PolyLog.zeta(big(-127), BigFloat) == PolyLog.zeta(-127, BigFloat)

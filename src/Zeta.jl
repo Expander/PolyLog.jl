@@ -103,6 +103,9 @@ function zeta_big(n::Integer)::BigFloat
         zeta_neg_bernoulli(n)
     elseif n > 0 && iseven(n) && n < 1024
         zeta_pos_bernoulli(n)
+    elseif n > 2 && n <= precision(BigFloat)
+        # for n > precision, zeta(n) ~ 1 + 2^(-n) is fast in MPFR
+        zeta_euler_maclaurin(n)
     else
         zeta_mpfr(n)
     end
@@ -127,6 +130,89 @@ function zeta_pos_bernoulli(n::Integer)::BigFloat
         BigFloat(numerator(r))/BigFloat(denominator(r))*(2*BigFloat(pi))^n/2
     end
     z*one(BigFloat)
+end
+
+# returns zeta(s) for s > 2 from the Euler-Maclaurin formula
+#
+# zeta(s) = sum(k=1:N-1, k^(-s)) + N^(1-s)/(s - 1) + N^(-s)/2
+#           + sum(j=1:Inf, B(2j)/(2j)! (s)_(2j-1) N^(-s-2j+1))
+#
+# with log2(precision) + 10 guard bits.  This is much faster than
+# mpfr_zeta, for example 0.3 ms instead of 7 ms for 1100 bits, see
+# zeta_euler_maclaurin_terms for the choice of N.
+function zeta_euler_maclaurin(s::Integer)::BigFloat
+    T = BigFloat
+    q = precision(T) + 10 + 2*ndigits(precision(T), base = 2)
+    (N, tail) = zeta_euler_maclaurin_terms(s, q)
+    z = setprecision(T, q) do
+        pw = inv_powers(N, s, T)
+        sum = zero(T)
+        for k in (tail ? N - 1 : N):-1:1
+            sum += pw[k]
+        end
+        tail || return sum
+        sum += N*pw[N]/(s - 1) + pw[N]/2
+        tol = eps(T)*sum
+        t = s*pw[N]/N # (s)_(2j-1) N^(-s-2j+1)
+        N2 = T(N)^2
+        for j in 1:typemax(Int)
+            r = bernoulli_ratio(j)
+            term = T(numerator(r))/T(denominator(r))*t
+            sum += term
+            abs(term) < tol && break
+            t *= T(s + 2*j - 1)*T(s + 2*j)/N2
+        end
+        sum
+    end
+    z*one(T)
+end
+
+# returns (N, tail), where N is the number of terms of the sum in
+# zeta_euler_maclaurin for a relative precision of 2^(-q), and tail
+# says whether the remainder shall be added.  Without the remainder,
+# sum(k=1:N, k^(-s)) is precise for N^(1-s)/(s - 1) < 2^(-q).  With
+# the remainder, the ratio of two subsequent terms is bounded by
+# ((s + 2j)/(2 pi N))^2, because |B(2j)/(2j)!| = 2 zeta(2j)/(2 pi)^(2j),
+# which is <= 1/4 for s + 2j <= pi N.  The 1st term is
+# s N^(-s-1)/12, so the terms decrease below 2^(-q) before their ratio
+# exceeds 1/4 if pi N - s + (s + 1) log2(N) + log2(12/s) >= q.  Then
+# the remainder of the asymptotic series is smaller than the
+# first omitted term, because x^(-s) is completely monotonic.
+function zeta_euler_maclaurin_terms(s::Integer, q::Integer)
+    sf = Float64(s)
+    K = exp2((q - log2(sf - 1))/(sf - 1))
+    K <= (sf + 2)/pi && return (max(2, ceil(Int, K)), false)
+    enough(N) = pi*N - sf + (sf + 1)*log2(N) + log2(12/sf) >= q
+    lo = ceil(Int, (sf + 2)/pi)
+    hi = ceil(Int, (q + sf)/pi)
+    while lo < hi
+        mid = (lo + hi) ÷ 2
+        enough(mid) ? (hi = mid) : (lo = mid + 1)
+    end
+    if K <= lo
+        (max(2, ceil(Int, K)), false)
+    else
+        (lo, true)
+    end
+end
+
+# returns the vector [k^(-s) for k in 1:N], calculated for composite
+# k = a b from k^(-s) = a^(-s) b^(-s) with a single multiplication
+function inv_powers(N::Integer, s::Integer, ::Type{T})::Vector{T} where T
+    spf = zeros(Int, N) # smallest prime factor
+    pw = Vector{T}(undef, N)
+    pw[1] = one(T)
+    for k in 2:N
+        if spf[k] == 0
+            for m in k:k:N
+                spf[m] == 0 && (spf[m] = k)
+            end
+            pw[k] = T(k)^(-s)
+        else
+            pw[k] = pw[spf[k]]*pw[k ÷ spf[k]]
+        end
+    end
+    pw
 end
 
 function zeta_mpfr(n::Integer)::BigFloat
