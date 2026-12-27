@@ -1066,12 +1066,13 @@ function ldexp_complex(z::Complex, e::Integer)
     Complex(ldexp(real(z), e), ldexp(imag(z), e))
 end
 
-# returns the exponent e clamped to [-E, E] with E = 3/4 typemax(Int),
-# such that it fits into an Int.  2^(+-E) overflows (underflows) in all
-# floating-point types, including BigFloat, whose exponent range is
-# about +-2^62, also if multiplied by a number of order 1.
-sat_exp(e::Int) = clamp(e, -3*(typemax(Int)÷4), 3*(typemax(Int)÷4))
-sat_exp(e::Integer) = Int(clamp(e, -3*(typemax(Int)÷4), 3*(typemax(Int)÷4)))
+# returns the exponent e clamped to [-E, E] with E = 3/4 typemax(Clong),
+# as a Clong.  2^(+-E) overflows (underflows) in all floating-point
+# types, including BigFloat, whose exponent range is about +-2^62 (+-2^30
+# on Windows, where Clong has 32 bits), also if multiplied by a number of
+# order 1.  For other integer types ldexp(::BigFloat, e) calculates
+# x*exp2(e), which is NaN for x = 0 and huge e.
+sat_exp(e::Integer) = Clong(clamp(e, -3*(typemax(Clong)÷4), 3*(typemax(Clong)÷4)))
 
 # returns Li(n,x) using the Taylor series expansion of Li(n,x)
 # for |x| < 1:

@@ -325,6 +325,14 @@
             @test setprecision(() -> PolyLog.ldexp_complex(Complex{BigFloat}(p), e), BigFloat, 600) ≈ expected rtol=1e-6
         end
 
+        # huge exponents are passed to ldexp as Clong (32 bits on
+        # Windows), otherwise ldexp(0, e) = 0*exp2(e) = NaN for BigFloat
+        for e in (5, -Int128(2)^100, big(2)^100)
+            @test PolyLog.sat_exp(e) isa Clong
+        end
+        @test PolyLog.ldexp_complex(Complex(big(0.0), big(1.0)), big(2)^100) |> isequal(Complex(big(0.0), big(Inf)))
+        @test PolyLog.ldexp_complex(Complex(big(Inf), big(1.0)), -big(2)^100) |> isequal(Complex(big(Inf), big(0.0)))
+
         # r + dr = 2 pi - t
         for t in (1.6, 2.5, 3.1415, Float64(pi), big(2.5))
             (r, dr) = PolyLog.twopi_minus(t)
