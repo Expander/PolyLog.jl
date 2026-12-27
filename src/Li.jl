@@ -187,13 +187,15 @@ function oddsgn(n, ::Type{T})::T where T
     isodd(n) ? one(T) : -one(T)
 end
 
-# converts an unsigned order n to a signed integer type, such that
+# converts the order n to a signed integer type, such that
 # expressions like n - j do not wrap around
 #
 # Small signed types are widened, such that -n does not overflow for
-# n = typemin(Int8) etc.
+# n = typemin(Int8) etc.  Large types are converted to Int if possible,
+# such that the result is identical to the one for an Int order.
 signed_n(n::Integer) = n
 signed_n(n::Union{Int8,Int16,Int32}) = Int(n)
+signed_n(n::Union{Int128,BigInt}) = typemin(Int) < n <= typemax(Int) ? Int(n) : n
 signed_n(n::Unsigned) = n <= typemax(Int) ? Int(n) : BigInt(n)
 signed_n(n::Bool) = Int(n)
 
@@ -309,7 +311,7 @@ function li_neg_axis_series(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
 
     for k in 2:max_n(typeof(n))
         c *= psi/k
-        bound *= q*(k - n)/((1 - n)*k)
+        bound *= q*T(k - n)/T((1 - n)*k)
         # real (imaginary) parts are compared to the 0-th (1-st) term
         bound < eps(T)/4*(iseven(k) ? one(T) : q) && break
         term = c*reli(n - k, -r)
@@ -469,7 +471,7 @@ function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
     p = one(z) # collects l^j/j!
 
     for j in 1:(n - 2)
-        p *= l/j
+        p *= l/T(j)
         old_sum = sum;
         sum += zeta(n - j, T)*p
         if sum == old_sum
@@ -480,19 +482,19 @@ function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
         end
     end
 
-    p *= l/(n - 1)
+    p *= l/T(n - 1)
     sum += (harmonic(n - 1, T) - log_minus(l))*p
 
-    p *= l/n
+    p *= l/T(n)
     sum += zeta(0, T)*p
 
-    p *= l/(n + 1)
+    p *= l/T(n + 1)
     sum += zeta(-1, T)*p
 
     l2 = l*l
 
     for j in (n + 3):2:max_n(typeof(n))
-        p *= l2/((j - 1)*j)
+        p *= l2/T((j - 1)*j)
         old_sum = sum
         sum += zeta(n - j, T)*p
         sum == old_sum && break
@@ -544,6 +546,11 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
     l = clog(z)
     l2 = l*l
     sum = fac(-n, T)*(-l)^(n - 1)
+    e = 0 # Li(n,z) = 2^e sum
+
+    # If the prefactor overflows (for z extremely close to 1), it is
+    # calculated scaled.
+    isfinite(sum) || ((sum, e) = pole_prefactor(-n, -l))
 
     if iseven(n)
         kmin = 1
@@ -551,25 +558,25 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where T
     else
         kmin = 2
         lk = l2
-        sum += zeta(n, T)
+        sum += ldexp_nz(zeta(n, T), -e)
     end
 
     old_term = zero(z)
 
     for k in kmin:2:max_n(typeof(n))
-        term = zeta(n - k, T)*inv_fac(k, T)*lk
+        term = ldexp_complex(zeta(n - k, T)*inv_fac(k, T)*lk, -e)
         !isfinite(term) && break
         sum_old = sum
         sum += term
         # For large |n| the first terms may be negligible compared to
         # the prefactor, but grow later.  Stop only once the terms
-        # decrease.
-        sum == sum_old && abs(term) < abs(old_term) && break
+        # decrease, or once they underflow.
+        (iszero(term) || sum == sum_old) && abs(term) <= abs(old_term) && break
         old_term = term
         lk *= l2
     end
 
-    sum
+    ldexp_complex(sum, e)
 end
 
 # Method of li_series_unity_neg for Float16, Float32 and Float64,
@@ -587,7 +594,7 @@ function li_series_unity_neg(n::Integer, z::Complex{T})::Complex{T} where {T<:Si
     l2 = l*l
 
     # prefactor m!/(-l)^(m+1) = 2^e sum
-    (sum, e) = pole_prefactor(m, inv(-l))
+    (sum, e) = pole_prefactor(m, -l)
 
     if iseven(n)
         kmin = 1
@@ -708,9 +715,10 @@ function li_series_pole(n::Integer, l::Complex{T})::Complex{T} where T
     m = -n # m > 0
     use_half_sums(m, l) && return li_series_pole_neg(m, l)
     winv = inv(-l)
-    (Ps, e) = pole_prefactor(m, winv)
+    (Ps, e) = pole_prefactor(m, -l, winv)
     v = Complex(zero(T), 2*convert(T, pi))*winv
-    sum = 1 + pole_side_sum(v, m + 1) + pole_side_sum(-v, m + 1)
+    # The side sums vanish for l -> 0, where v may not be representable.
+    sum = isfinite(v) ? 1 + pole_side_sum(v, m + 1) + pole_side_sum(-v, m + 1) : one(Ps)
     ldexp_complex(Ps*sum, e)
 end
 
@@ -846,24 +854,30 @@ function fast_inv(w::Complex{T}) where T
     isfinite(d) && d >= floatmin(T) ? conj(w)*inv(d) : inv(w)
 end
 
-# returns (Ps, e) with 2^e Ps = m!/w0^(m+1), given winv = 1/w0, avoiding
-# an overflow of m! and an intermediate overflow or underflow
-function pole_prefactor(m::Integer, winv::Complex{T}) where T
+# returns (Ps, e) with 2^e Ps = m!/w0^(m+1), avoiding an overflow of m!
+# and an intermediate overflow or underflow, also if winv = 1/w0 is not
+# representable.  The exponent e saturates, see mul_sat.
+function pole_prefactor(m::Integer, w0::Complex{T}, winv::Complex{T} = inv(w0)) where T
     Ps = fac(m, T)*winv^(m + 1)
-    a = max(abs(real(Ps)), abs(imag(Ps)))
+    a = maxabs(Ps)
     isfinite(a) && a >= floatmin(T) && return (Ps, 0)
 
     # m! winv^(m+1) = 2^(ew (m+1)) m! w^(m+1) with winv = 2^ew w and |w| ~ 1
-    ew = exponent(max(abs(real(winv)), abs(imag(winv))))
-    w = ldexp_complex(winv, -ew)
+    (w, ew) = if isfinite(winv) && !iszero(winv)
+        ew = exponent(maxabs(winv))
+        (ldexp_complex(winv, -ew), ew)
+    else # 1/w0 overflows or underflows
+        e0 = exponent(maxabs(w0))
+        (inv(ldexp_complex(w0, -e0)), -e0)
+    end
     # renormalize only if Ps leaves [amin, amax]
     amax = sqrt(sqrt(floatmax(T)))
     amin = inv(amax)
     Ps = w
-    e = ew*(m + 1)
+    e = mul_sat(ew, m + 1)
     for k in 1:m
         Ps *= T(k)*w
-        a = max(abs(real(Ps)), abs(imag(Ps)))
+        a = maxabs(Ps)
         if !(amin <= a <= amax)
             (iszero(a) || !isfinite(a)) && return (Ps, e)
             ea = exponent(a)
@@ -874,9 +888,16 @@ function pole_prefactor(m::Integer, winv::Complex{T}) where T
     (Ps, e)
 end
 
+# returns a*b, clamped to [-E, E] with E = 3*2^61.  2^(+-E) overflows
+# (underflows) in all floating-point types, including BigFloat, whose
+# exponent range is about +-2^62, also if multiplied by a number in
+# [amin, amax] of pole_prefactor.  The margin to typemax(Int) allows
+# further additions of small exponents.
+mul_sat(a::Integer, b::Integer) = Int(clamp(widemul(a, b), -3*2^61, 3*2^61))
+
 # returns (Ps, dPs, e) with 2^e (Ps + dPs) = m!/(-l - i dt)^(m+1)
 function pole_prefactor_precise(m::Integer, l::Complex{T}, dt::T) where T
-    (Ps, e) = pole_prefactor(m, inv(-l))
+    (Ps, e) = pole_prefactor(m, -l)
     (Ps, zero(Ps), e)
 end
 

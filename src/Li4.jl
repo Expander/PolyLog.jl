@@ -231,7 +231,9 @@ function _li4(z::ComplexF64)::ComplexF64
             u8 = u4*u4
             c1 = ZETA3_F64
             c2 = 0.82246703342411322
-            c3 = 1/6*(11/6 - clog(-u))
+            # log (not clog), because Im(u) may be a signed zero when
+            # Im(log(z)) underflows; its sign is the side of the branch cut
+            c3 = 1/6*(11/6 - log(-u))
             c4 = -1/48
 
             ZETA4_F64 + u2*(c2 + u2*c4) + u*(

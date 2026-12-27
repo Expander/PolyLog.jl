@@ -190,7 +190,9 @@ function _li3(z::ComplexF64)::ComplexF64
             u4 = u2*u2
             u8 = u4*u4
             c0 = ZETA3_F64 + u*(ZETA2_F64 - 1/12*u2)
-            c1 = 0.25*(3.0 - 2.0*clog(-u))
+            # log (not clog), because Im(u) may be a signed zero when
+            # Im(log(z)) underflows; its sign is the side of the branch cut
+            c1 = 0.25*(3.0 - 2.0*log(-u))
 
             c0 +
             c1*u2 +

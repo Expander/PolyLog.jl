@@ -79,7 +79,9 @@ function li6_approx(z::ComplexF64)::ComplexF64
         c2 = 0.54116161685556910
         c3 = 0.20034281719326571
         c4 = 0.068538919452009435
-        c5 = 1/120*(137/60 - clog(-u))
+        # log (not clog), because Im(u) may be a signed zero when
+        # Im(log(z)) underflows; its sign is the side of the branch cut
+        c5 = 1/120*(137/60 - log(-u))
         c6 = -1/1440
 
         ZETA6_F64 + u2*c2 + u4*(c4 + u2*c6) +

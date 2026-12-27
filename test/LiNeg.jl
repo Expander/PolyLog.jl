@@ -182,6 +182,19 @@
     @test PolyLog.li(-1000, 24.93*cis(-0.1))    == Complex(-Inf,  Inf)
     @test PolyLog.li(-1000, cis(3.0)/24.93)     == Complex(-Inf, -Inf)
 
+    # z extremely close to 1, where 1/log(z) overflows: the prefactor
+    # (-n)!/(-log(z))^(1-n) overflows with the correct sign (previously
+    # DomainError for Float64 and an endless loop or NaN for BigFloat)
+    for (y, s) in ((nextfloat(0.0), 1), (-1e-310, -1), (floatmin(Float64), 1),
+                   (nextfloat(big(0.0)), 1), (-ldexp(big(1.0), -2305843009213693952), -1))
+        z = Complex(one(y), y)
+        @test real(PolyLog.li(-1, z))   == -Inf
+        @test imag(PolyLog.li(-2, z))   == -s*Inf
+        @test real(PolyLog.li(-3, z))   ==  Inf
+        @test real(PolyLog.li(-7, z))   ==  Inf
+        @test imag(PolyLog.li(-100, z)) ==  s*Inf
+    end
+
     # |z| = 1 up to rounding errors
     for n in -6:-1, t in 0.6:0.1:3.1
         @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)

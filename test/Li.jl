@@ -207,6 +207,14 @@ end
         @test imag(PolyLog.li(n, Complex(x, s*1e-200))) ≈ s*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
     end
 
+    # Im(z) = ±nextfloat(0.0), where Im(log(z)) underflows to a signed
+    # zero, which determines the side of the branch cut
+    for (n, f) in ((3, PolyLog.li3), (4, PolyLog.li4), (5, PolyLog.li5), (6, PolyLog.li6),
+                   (3, z -> PolyLog.li(3, z)), (7, z -> PolyLog.li(7, z))),
+        x in (2.0, 2.5), s in (-1, 1)
+        @test imag(f(Complex(x, s*nextfloat(0.0)))) ≈ s*pi*log(x)^(n - 1)/factorial(n - 1) rtol=64*eps(Float64)
+    end
+
     # -n must not overflow for small integer types
     @test PolyLog.reli(Int8(-128), -0.5) ≈ 6.8441712706018885e149 rtol=156*8*eps(Float64)
     @test PolyLog.reli(Int8(-128), 0.5) == PolyLog.reli(-128, 0.5)
@@ -222,4 +230,17 @@ end
     @test PolyLog.reli(UInt(5), 0.9) ≈ 0.92926719644600579 rtol=4*eps(Float64)
     @test PolyLog.li(UInt(7), 0.9 + 0.1im) ≈ 0.90661689546433118 + 0.10154052131822019im rtol=4*eps(Float64)
     @test PolyLog.reli(true, 0.5) == PolyLog.reli(1, 0.5)
+
+    # Int128 and BigInt orders give the same results as Int orders, and
+    # huge orders do not promote the result to BigFloat
+    for TN in (Int128, BigInt), n in (-10, -7, -3, 0, 2, 6, 1000), x in (-3.0, 0.5, 2.0)
+        @test PolyLog.reli(TN(n), x) === PolyLog.reli(n, x)
+        @test PolyLog.li(TN(n), Complex(x, 0.5)) === PolyLog.li(n, Complex(x, 0.5))
+    end
+    for n in (big(2)^63, UInt64(2)^63, typemax(UInt128)), x in (-3.0, -1.0, 0.5, 2.0)
+        @test PolyLog.reli(n, x) isa Float64
+        @test PolyLog.reli(n, x) ≈ x rtol=eps(Float64)
+        @test PolyLog.li(n, Complex(x, 0.5)) isa ComplexF64
+    end
+    @test PolyLog.reli(big(2)^63, big(-3.0)) ≈ -3 rtol=eps(BigFloat)
 end

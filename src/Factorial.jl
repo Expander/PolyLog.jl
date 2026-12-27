@@ -125,7 +125,7 @@ function fac(n::Integer, ::Type{T})::T where T
     if n < 0
         throw(DomainError(n, "fac not implemented for n < 0"))
     elseif issimplefloat(T)
-        if n + 1 <= length(FACTORIALS)
+        if n < length(FACTORIALS)
             convert(T, FACTORIALS[n + 1])
         else
             T(Inf)
@@ -140,7 +140,7 @@ function inv_fac(n::Integer, ::Type{T})::T where T
     if n < 0
         throw(DomainError(n, "inv_fac not implemented for n < 0"))
     elseif issimplefloat(T)
-        if n + 1 <= length(INVERSE_FACTORIALS)
+        if n < length(INVERSE_FACTORIALS)
             convert(T, INVERSE_FACTORIALS[n + 1])
         else
             zero(T)
@@ -153,7 +153,7 @@ end
 # returns l^m/m! for m >= 0, avoiding intermediate overflow of l^m
 # and m!
 function pow_inv_fac(l, m::Integer, ::Type{T}) where T
-    if !issimplefloat(T) || m + 1 <= length(INVERSE_FACTORIALS)
+    if !issimplefloat(T) || m < length(INVERSE_FACTORIALS)
         r = l^m*inv_fac(m, T)
         isfinite(r) && return r
     end
