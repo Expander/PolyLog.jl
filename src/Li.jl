@@ -508,6 +508,8 @@ inv_rem_pos(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T = inv_rem_sum(ze
 # The powers l^j/j! are accumulated incrementally, such that no
 # intermediate l^j or j! overflows.
 function inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F, T}
+    # only BigFloat can reach |l| > 1000
+    abs(l) > 2*precision(T) + 1000 && return inv_rem_sum_large(f, n, l, T)
     l2 = l*l
     (j0, q) = iseven(n) ? (0, one(l)) : (1, l) # q collects l^j/j!
     sum = zero(l)
@@ -521,6 +523,65 @@ function inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F,
     end
 
     2*sum - q
+end
+
+# returns -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! f(n-j)) for |l| >> 1
+# in O(sqrt(|l|) + p) operations, where p is the precision, instead of
+# O(min(n,|l|)) operations for the summation in inv_rem_sum.  The sum is
+# calculated from its largest terms a(j) = l^j/j!:
+#
+# n - 2 <= |l|: the terms increase with j, so they are summed from
+#    j = n - 2 downwards.
+#
+# n - 2 > |l|: sum(j=n-2,n-4,...,≥0, a(j) f(n-j)) =
+#    c (A - sum(j=n,n+2,..., a(j))) + sum(j=n-2,n-4,...,≥0, a(j) (f(n-j) - c))
+#
+#    where A = cosh(l) (sinh(l)) for even (odd) n, and c = lim f(m) = ±1
+#    for m -> Inf.  The terms of the 1st sum decrease with j, and those of
+#    the 2nd sum decrease with decreasing j for j < 2|l|, because
+#    f(m) - c ~ ±2^(-m).  For j > 2|l| they are negligible, because
+#    |l| > 2p.
+function inv_rem_sum_large(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F, T}
+    L = abs(l)
+    l2 = l*l
+    an = pow_inv_fac(l, n, T) # l^n/n!
+
+    if n - 2 <= L
+        sum = zero(l)
+        a = an*(T(n)*T(n - 1))/l2 # l^(n-2)/(n-2)!
+        for j in (n - 2):-2:0
+            old_sum = sum
+            sum += f(n - j, T)*a
+            sum == old_sum && break
+            a *= (T(j)*T(j - 1))/l2
+        end
+        2*sum - an
+    else
+        c = sign(f(2, T))
+        A = iseven(n) ? cosh(l) : sinh(l)
+        tol = eps(T)*abs(A)
+
+        tail = zero(l)
+        a = an
+        j = n
+        while true
+            tail += a
+            abs(a) <= tol && break
+            a *= l2/(T(j + 1)*T(j + 2))
+            j += 2
+        end
+
+        corr = zero(l)
+        a = an*(T(n)*T(n - 1))/l2 # l^(n-2)/(n-2)!
+        for j in (n - 2):-2:0
+            term = (f(n - j, T) - c)*a
+            corr += term
+            abs(term) <= tol && break
+            a *= (T(j)*T(j - 1))/l2
+        end
+
+        2*(c*(A - tail) + corr) - an
+    end
 end
 
 # returns log(-l) for complex l and Re[log(-l)] for real l

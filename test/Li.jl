@@ -281,5 +281,24 @@ end
             expected = setprecision(() -> imag(PolyLog.li(n, big(x))), BigFloat, 400)
             @test imag(PolyLog.li(n, big(x))) ≈ expected rtol=2*eps(BigFloat)
         end
+
+        # |log(z)| >> 1: the r.h.s. of the inversion formula is summed
+        # from its largest terms in O(sqrt(|log(z)|)) instead of
+        # O(min(n,|log(z)|)) operations (previously more than 60 s for
+        # n = 2^40).  For |log(z)| = 1700 the reference at 400 bits is
+        # calculated with the previous summation.
+        for n in (10, 1699, 1700, 1701, 1702, 1750, 3001, 5001), t in (1, -3)
+            z = exp(Complex(big(1700), big(t)))
+            expected = setprecision(() -> PolyLog.li(n, z), BigFloat, 400)
+            @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=2*eps(BigFloat)
+            x = sign(t)*exp(big(1700))
+            @test PolyLog.reli(n, x) ≈ setprecision(() -> PolyLog.reli(n, x), BigFloat, 400) rtol=2*eps(BigFloat)
+        end
+        # Li(n,z) -> z for n -> Inf
+        z = exp(Complex(big(2)^38, big(1)))
+        @test PolyLog.li(2^40, z) ≈ z rtol=eps(BigFloat)
+        @test PolyLog.reli(2^40,  exp(big(2)^38)) ≈  exp(big(2)^38) rtol=eps(BigFloat)
+        @test PolyLog.reli(2^40, -exp(big(2)^38)) ≈ -exp(big(2)^38) rtol=eps(BigFloat)
     end
 end
