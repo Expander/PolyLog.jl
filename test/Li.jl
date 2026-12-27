@@ -262,6 +262,19 @@ end
             expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
             @test PolyLog.li(n, zb) ≈ expected rtol=2*eps(BigFloat)
         end
+        # |z| ~ 1: the Taylor series, the series around z = 1 and the
+        # duplication formula are calculated with guard bits (previously
+        # errors of up to 22 ulps)
+        for n in (3, 5, 8, 20), z in (-0.74609375 + 0.07489013671875im, 0.6316489008442172 - 0.10240790198622396im,
+                                      -0.44999998807907104 + 0.7794228792190552im, -0.505859375 - 0.90576171875im,
+                                      -0.9932780861854553 + 0.34010881185531616im, -0.9950041652780257 + 0.09983341664682836im,
+                                      1.392578125 - 0.309814453125im, -1.212890625 - 0.7001953125im)
+            zb = Complex{BigFloat}(z)
+            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
+            res = PolyLog.li(n, zb)
+            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+        end
         for n in (7, 20, 100, 1000), x in (1e30, -1e30, 1e300, -1e300)
             expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
             @test PolyLog.reli(n, big(x)) ≈ expected rtol=2*eps(BigFloat)

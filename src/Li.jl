@@ -162,9 +162,11 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     elseif issimplefloat(T) && n == 6
         li6(z)
     elseif abs2(z) <= (3/4)^2
-        li_series_taylor(n, z)
+        # many terms are summed, where z^k has a relative rounding error of
+        # order k eps
+        li_series_taylor_guarded(n, z)
     elseif abs2(z) >= (7/5)^2
-        oddsgn(n, typeof(real(z)))*li_series_taylor(n, cinv(z)) + log_guarded(() -> li_rem(n, z), n, z)
+        log_guarded(() -> oddsgn(n, T)*li_series_taylor(n, cinv(z)) + li_rem(n, z), n, z)
     elseif 2*real(z) < -abs(z)
         # z is close to the negative real axis, where Im(Li(n,z)) may be
         # small and must not be calculated from large cancelling terms
@@ -526,7 +528,19 @@ log_minus(l::Real) = log(abs(l))
 # harmonic(n) = sum(k=1:n, 1/k)
 #
 # For real z > 1 the real part of Li(n,z) is returned.
-function li_series_unity_pos(n::Integer, z::ComplexOrReal{T}) where T
+li_series_unity_pos(n::Integer, z::ComplexOrReal) = li_series_unity_pos_sum(n, z)
+
+# Method for BigFloat, calculated with guard bits, because the terms sum
+# up to order exp(|log(z)|), while |Li(n,z)| may be smaller, for example
+# for z ~ 0.9 exp(2 pi i/3), where up to 4 digits are lost
+function li_series_unity_pos(n::Integer, z::ComplexOrReal{BigFloat})
+    guard = 8 + ceil(Int, 3/2*Float64(abs(clog(z))))
+    li = setprecision(() -> li_series_unity_pos_sum(n, z), BigFloat, precision(BigFloat) + guard)
+    li*one(BigFloat) # round to working precision
+end
+
+# returns Li(n,z) for n > 0 and z ~ 1, see li_series_unity_pos
+function li_series_unity_pos_sum(n::Integer, z::ComplexOrReal{T}) where T
     l = clog(z)
     sum = zeta(n, T)
     p = one(z) # collects l^j/j!
@@ -596,6 +610,15 @@ end
 # where both z^2 and -z are close to 1
 function li_duplication(n::Integer, z::ComplexOrReal{T}) where T
     convert(T, 2)^(1 - n)*li_series_unity_pos(n, z*z) - li_series_unity_pos(n, -z)
+end
+
+# Method for BigFloat, calculated with guard bits, because the two terms
+# may partially cancel
+function li_duplication(n::Integer, z::ComplexOrReal{BigFloat})
+    li = setprecision(BigFloat, precision(BigFloat) + 8) do
+        convert(BigFloat, 2)^(1 - n)*li_series_unity_pos(n, z*z) - li_series_unity_pos(n, -z)
+    end
+    li*one(BigFloat) # round to working precision
 end
 
 # returns Li(n,z) using the series expansion of Li(n,z) for n < 0 and
