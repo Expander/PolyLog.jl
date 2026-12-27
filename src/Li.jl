@@ -162,14 +162,14 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     elseif abs2(z) <= (3/4)^2
         li_series_taylor(n, z)
     elseif abs2(z) >= (7/5)^2
-        oddsgn(n, typeof(real(z)))*li_series_taylor(n, inv(z)) + li_rem(n, z)
+        oddsgn(n, typeof(real(z)))*li_series_taylor(n, cinv(z)) + li_rem(n, z)
     elseif 2*real(z) < -abs(z)
         # z is close to the negative real axis, where Im(Li(n,z)) may be
         # small and must not be calculated from large cancelling terms
         (w, rest, sgn) = if abs2(z) <= one(T)
             (z, zero(z), one(T))
         else
-            (inv(z), li_rem(n, z), oddsgn(n, T))
+            (cinv(z), li_rem(n, z), oddsgn(n, T))
         end
 
         if is_taylor_slow(n, abs(w), 2)
@@ -194,8 +194,9 @@ end
 # n = typemin(Int8) etc.  Large types are converted to Int if possible,
 # such that the result is identical to the one for an Int order.
 signed_n(n::Integer) = n
-signed_n(n::Union{Int8,Int16,Int32}) = Int(n)
-signed_n(n::Union{Int128,BigInt}) = typemin(Int) < n <= typemax(Int) ? Int(n) : n
+signed_n(n::Int) = n < typemin(Int)÷4 ? widen(n) : n
+signed_n(n::Union{Int8,Int16,Int32}) = signed_n(Int(n))
+signed_n(n::Union{Int128,BigInt}) = typemin(Int) <= n <= typemax(Int) ? signed_n(Int(n)) : BigInt(n)
 signed_n(n::Unsigned) = n <= typemax(Int) ? Int(n) : BigInt(n)
 signed_n(n::Bool) = Int(n)
 
@@ -232,6 +233,9 @@ function li_neg(n::Integer, z::Complex{T})::Complex{T} where T
     if real(z) < -abs(imag(z))
         q = neg_axis_distance(n, z)
         q < one(T)/10 && return li_neg_axis(n, z, q)
+    elseif real(z) > abs(imag(z))
+        q = pos_axis_distance(n, z)
+        q < one(T)/10 && return li_pos_axis(n, z, q)
     end
     li_neg_order(n, z)
 end
@@ -248,7 +252,7 @@ function li_neg_order(n::Integer, z::Complex{T})::Complex{T} where T
         is_unity_neg_imprecise(n, l, 15) ? li_series_pole(n, l) : li_series_unity_neg(n, z)
     else
         # |z| > 1: Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly for n < 0
-        oddsgn(n, T)*li_neg_order(n, inv(z))
+        oddsgn(n, T)*li_neg_order(n, cinv(z))
     end
 end
 
@@ -278,6 +282,40 @@ function neg_axis_distance(n::Integer, z::Complex{T})::T where T
     use_series_pole(n, c) ? (1 - n)*abs(angle(-z))/abs(c) : convert(T, Inf)
 end
 
+# returns q = (1 - n)*|psi|/|log(r)| for z = r exp(i psi), see
+# neg_axis_distance, if li_series_pole is used for all z because of a
+# huge -n, see is_huge_order.  There, for small |psi| the imaginary part
+# of li_series_pole is imprecise, because the imaginary parts of the
+# side sums S(v) and S(-v) cancel.  Otherwise, Inf is returned.
+function pos_axis_distance(n::Integer, z::Complex{T})::T where T
+    L = log(abs(z))
+    is_huge_order(-n, Complex(L, zero(T))) ? (1 - n)*abs(angle(z))/abs(L) : convert(T, Inf)
+end
+
+# returns Li(n,z) for n < 0 and z = exp(L + i psi) close to the positive
+# real axis, with a precise imaginary part, given
+# q = pos_axis_distance(n, z), using the Taylor expansion of
+# Li(n,exp(l)) around l = L:
+#
+# Li(n,z) = sum(k=0:Inf, (i psi)^k/k! Li(n-k,exp(L)))
+#
+# Li(n-k,exp(L)) is calculated from L = Re(log(z)) directly, because
+# for |z| ~ 1 the rounding error of exp(L) would be amplified by a factor
+# of up to (1 - n)/|L|.  For real L, the side sums S(v) and S(-v) of
+# li_series_pole are complex conjugates, so they do not cancel.  If the
+# series overflows, the leading terms are returned, which dominate.
+function li_pos_axis(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
+    l = clog(z)
+    L = Complex(real(l), zero(T))
+    psi = imag(l)
+    f(k) = reli_series_pole(n - k, L)
+    li = axis_series(f, n, psi, q)
+    isfinite(li) && return li
+    re = isfinite(real(li)) ? real(li) : f(0)
+    im = isfinite(imag(li)) ? imag(li) : psi*f(1)
+    Complex(re, im)
+end
+
 # returns Li(n,z) for n < 0 and z close to the negative real axis, with
 # a precise imaginary part, given q = neg_axis_distance(n, z)
 function li_neg_axis(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
@@ -303,18 +341,23 @@ end
 # Li(n,z) = sum(k=0:Inf, (i psi)^k/k! Li(n-k,-r))
 function li_neg_axis_series(n::Integer, z::Complex{T}, q::T)::Complex{T} where T
     r = abs(z)
-    psi = angle(-z)
-    re = reli(n, -r)
-    im = psi*reli(n - 1, -r)
+    axis_series(k -> reli(n - k, -r), n, angle(-z), q)
+end
+
+# returns sum(k=0:Inf, (i psi)^k/k! f(k)) for n < 0, where f(k) is the
+# real value Li(n-k,x), given q, see neg_axis_distance
+function axis_series(f::F, n::Integer, psi::T, q::T)::Complex{T} where {F, T}
+    re = f(0)
+    im = psi*f(1)
     c = psi      # psi^k/k!
     bound = q    # upper bound of the k-th term, relative to the 0-th term
 
     for k in 2:max_n(typeof(n))
         c *= psi/k
-        bound *= q*T(k - n)/T((1 - n)*k)
+        bound *= q*T(k - n)/(T(1 - n)*k)
         # real (imaginary) parts are compared to the 0-th (1-st) term
         bound < eps(T)/4*(iseven(k) ? one(T) : q) && break
-        term = c*reli(n - k, -r)
+        term = c*f(k)
         if iseven(k)
             re += k % 4 == 0 ? term : -term
         else
@@ -330,6 +373,9 @@ function reli_neg_order(n::Integer, x::Real)
     if x < zero(x)
         l = Complex(log(-x), convert(typeof(x), pi))
         use_series_pole(n, l) && return reli_series_pole(n, l)
+    elseif -n > huge_order(typeof(x))
+        l = Complex(log(x), zero(x))
+        is_huge_order(-n, l) && return reli_series_pole(n, l)
     end
     # arXiv:2010.09860
     l2 = ln_sqr(x)
@@ -372,7 +418,7 @@ end
 # real axis.  Must not be used for z ~ 1, where 1 - 1/z is imprecise.
 function li_rational(n::Integer, z::Complex{T})::Complex{T} where T
     # Li(n,z) = (-1)^(n+1) Li(n,1/z) holds exactly for n < 0
-    (z, sgn) = abs2(z) > one(T) ? (inv(z), oddsgn(n, T)) : (z, one(T))
+    (z, sgn) = abs2(z) > one(T) ? (cinv(z), oddsgn(n, T)) : (z, one(T))
     p = if n == -1
         one(z)
     elseif n == -2
@@ -386,7 +432,7 @@ function li_rational(n::Integer, z::Complex{T})::Complex{T} where T
     else # n == -6
         (1 + z)*(1 + z*(56 + z*(246 + z*(56 + z))))
     end
-    sgn*z*p*inv(one(T) - z)^Int(1 - n)
+    sgn*z*p*cinv(one(T) - z)^Int(1 - n)
 end
 
 # returns r.h.s. of inversion formula for complex z:
@@ -654,7 +700,7 @@ function fac_twopi(s::Integer, ::Type{T}) where T
 end
 
 # returns 2^e x, faster than ldexp(x, e) for e = 0
-ldexp_nz(x::Real, e::Integer) = iszero(e) ? x : ldexp(x, e)
+ldexp_nz(x::Real, e::Integer) = iszero(e) ? x : ldexp(x, sat_exp(e))
 
 # returns true if Li(n,z) for n < 0 should be calculated using
 # li_series_pole, given l = ln(z).  This is the case if the Taylor
@@ -670,10 +716,22 @@ ldexp_nz(x::Real, e::Integer) = iszero(e) ? x : ldexp(x, e)
 function use_series_pole(n::Integer, l::Complex{T})::Bool where T
     m = -n
     m < 4 && return false
+    is_huge_order(m, l) && return true
     L = real(l)
     iszero(L) && return true
     (m + 1)/2*log1p((imag(l)/L)^2) > log(convert(T, 16))
 end
+
+# returns true if Li(-m,exp(l)) should be calculated using
+# li_series_pole for all l, because the run-time of the other series
+# grows with m.  It is used only where it is precise, see
+# li_series_small.  For simple floats Li(-m,exp(l)) overflows for all
+# |l| < 1000 if m > 2^14.
+function is_huge_order(m::Integer, l::Complex{T}) where T
+    m > huge_order(T) && m >= 15*abs(real(l))
+end
+
+huge_order(::Type{T}) where T = issimplefloat(T) ? 2^14 : 200
 
 # returns Li(n,z) for n < 0 and small |z|, given l = ln(z), using
 # li_series_taylor or li_series_pole.
@@ -714,7 +772,7 @@ end
 function li_series_pole(n::Integer, l::Complex{T})::Complex{T} where T
     m = -n # m > 0
     use_half_sums(m, l) && return li_series_pole_neg(m, l)
-    winv = inv(-l)
+    winv = cinv(-l)
     (Ps, e) = pole_prefactor(m, -l, winv)
     v = Complex(zero(T), 2*convert(T, pi))*winv
     # The side sums vanish for l -> 0, where v may not be representable.
@@ -747,7 +805,8 @@ function li_series_pole_neg(m::Integer, l::Complex{T})::Complex{T} where T
     (t2, dt2) = twopi_minus(t)
     (h1, e1) = pole_half_sum(m, Complex(L, t), zero(T))
     (h2, e2) = pole_half_sum(m, Complex(L, t2), dt2)
-    h = ldexp_complex(h1 + ldexp_complex(conj(h2), e2 - e1), e1)
+    e = max(e1, e2)
+    h = ldexp_complex(ldexp_complex(h1, e1 - e) + ldexp_complex(conj(h2), e2 - e), e)
     imag(l) < zero(T) ? conj(h) : h
 end
 
@@ -851,16 +910,31 @@ end
 # overflow and underflow also when |w|^2 is not representable
 function fast_inv(w::Complex{T}) where T
     d = abs2(w)
-    isfinite(d) && d >= floatmin(T) ? conj(w)*inv(d) : inv(w)
+    isfinite(d) && d >= floatmin(T) ? conj(w)*inv(d) : cinv(w)
+end
+
+# returns 1/z.  For Complex{BigFloat}, Base.inv(z) = conj(z)/abs2(z)
+# overflows or underflows if |z|^2 is not representable, so z is scaled
+# by a power of 2, which does not change the result otherwise.
+cinv(z::Complex) = inv(z)
+
+function cinv(z::Complex{BigFloat})
+    a = maxabs(z)
+    (iszero(a) || !isfinite(a)) && return inv(z)
+    e = exponent(a)
+    w = ldexp_complex(z, -e)
+    ldexp_complex(conj(w)/abs2(w), -e)
 end
 
 # returns (Ps, e) with 2^e Ps = m!/w0^(m+1), avoiding an overflow of m!
 # and an intermediate overflow or underflow, also if winv = 1/w0 is not
-# representable.  The exponent e saturates, see mul_sat.
-function pole_prefactor(m::Integer, w0::Complex{T}, winv::Complex{T} = inv(w0)) where T
-    Ps = fac(m, T)*winv^(m + 1)
+# representable.  The exponent e is of a wide integer type, see
+# wide_exp.
+function pole_prefactor(m::Integer, w0::Complex{T}, winv::Complex{T} = cinv(w0)) where T
+    p = winv^(m + 1)
+    Ps = fac(m, T)*p
     a = maxabs(Ps)
-    isfinite(a) && a >= floatmin(T) && return (Ps, 0)
+    isfinite(a) && a >= floatmin(T) && maxabs(p) >= floatmin(T) && return (Ps, wide_exp(m, 0))
 
     # m! winv^(m+1) = 2^(ew (m+1)) m! w^(m+1) with winv = 2^ew w and |w| ~ 1
     (w, ew) = if isfinite(winv) && !iszero(winv)
@@ -868,13 +942,22 @@ function pole_prefactor(m::Integer, w0::Complex{T}, winv::Complex{T} = inv(w0)) 
         (ldexp_complex(winv, -ew), ew)
     else # 1/w0 overflows or underflows
         e0 = exponent(maxabs(w0))
-        (inv(ldexp_complex(w0, -e0)), -e0)
+        (cinv(ldexp_complex(w0, -e0)), -e0)
     end
+    e = wide_exp(m, ew)*(m + 1)
+
+    if m > 2^14
+        # for large m in O(log(m)) operations: 2^ep pw = w^(m+1) and
+        # 2^ef f = m!
+        (pw, ep) = pow_norm(w, m + 1)
+        (f, ef) = fac_scaled(m, T)
+        return (f*pw, e + ep + ef)
+    end
+
     # renormalize only if Ps leaves [amin, amax]
     amax = sqrt(sqrt(floatmax(T)))
     amin = inv(amax)
     Ps = w
-    e = mul_sat(ew, m + 1)
     for k in 1:m
         Ps *= T(k)*w
         a = maxabs(Ps)
@@ -887,13 +970,6 @@ function pole_prefactor(m::Integer, w0::Complex{T}, winv::Complex{T} = inv(w0)) 
     end
     (Ps, e)
 end
-
-# returns a*b, clamped to [-E, E] with E = 3*2^61.  2^(+-E) overflows
-# (underflows) in all floating-point types, including BigFloat, whose
-# exponent range is about +-2^62, also if multiplied by a number in
-# [amin, amax] of pole_prefactor.  The margin to typemax(Int) allows
-# further additions of small exponents.
-mul_sat(a::Integer, b::Integer) = Int(clamp(widemul(a, b), -3*2^61, 3*2^61))
 
 # returns (Ps, dPs, e) with 2^e (Ps + dPs) = m!/(-l - i dt)^(m+1)
 function pole_prefactor_precise(m::Integer, l::Complex{T}, dt::T) where T
@@ -918,7 +994,7 @@ function pole_prefactor_precise(m::Integer, l::Complex{Float64}, dt::Float64)
     dw = ldexp_complex(dw, -ew)
 
     # p + dp = 2^(-e) (w + dw)^(m+1), by repeated squaring
-    (p, dp, e) = (w, dw, 0)
+    (p, dp, e) = (w, dw, wide_exp(m, 0))
     for i in (ndigits(m + 1, base=2) - 2):-1:0
         (p, dp) = mul_err(p, dp, p, dp)
         e *= 2
@@ -931,8 +1007,8 @@ function pole_prefactor_precise(m::Integer, l::Complex{Float64}, dt::Float64)
         end
     end
 
-    (f, ef) = fac_scaled(m)
-    (f*p, f*dp, e + ef + ew*(m + 1))
+    (f, ef) = fac_scaled(m, Float64)
+    (f*p, f*dp, e + ef + wide_exp(m, ew)*(m + 1))
 end
 
 # returns (p, dp) with p + dp = (a + da)*(b + db) to first order in
@@ -952,28 +1028,19 @@ function mul_add_err(a::Float64, b::Float64, c::Float64, d::Float64)
     (r, ((x - (r - t)) + (y - t)) + (fma(a, b, -x) + fma(c, d, -y)))
 end
 
-# returns (f, e) with 2^e f = m!, avoiding an overflow
-function fac_scaled(m::Integer)
-    f = fac(min(m, 170), Float64)
-    e = exponent(f)
-    f = ldexp(f, -e)
-    df = 0.0 # rounding error of f
-    for k in 171:m
-        g = f*k
-        df = df*k + fma(f, Float64(k), -g)
-        f = g
-        if f > 2.0^256
-            ef = exponent(f)
-            f = ldexp(f, -ef)
-            df = ldexp(df, -ef)
-            e += ef
-        end
-    end
-    (f + df, e)
+# returns 2^e z
+function ldexp_complex(z::Complex, e::Integer)
+    iszero(e) && return z
+    e = sat_exp(e)
+    Complex(ldexp(real(z), e), ldexp(imag(z), e))
 end
 
-ldexp_complex(z::Complex, e::Integer) =
-    iszero(e) ? z : Complex(ldexp(real(z), e), ldexp(imag(z), e))
+# returns the exponent e clamped to [-E, E] with E = 3/4 typemax(Int),
+# such that it fits into an Int.  2^(+-E) overflows (underflows) in all
+# floating-point types, including BigFloat, whose exponent range is
+# about +-2^62, also if multiplied by a number of order 1.
+sat_exp(e::Int) = clamp(e, -3*(typemax(Int)÷4), 3*(typemax(Int)÷4))
+sat_exp(e::Integer) = Int(clamp(e, -3*(typemax(Int)÷4), 3*(typemax(Int)÷4)))
 
 # returns Li(n,x) using the Taylor series expansion of Li(n,x)
 # for |x| < 1:
@@ -995,9 +1062,14 @@ function li_series_taylor(n::Integer, z::ComplexOrReal)
         kf = oftype(real(z), k)
         p = kf^n
         term = if n < 0 && issimplefloat(p) && (iszero(p) || issubnormal(p))
-            # k^n underflows for n < 0 although z^k/k^n is finite
-            (ps, ep) = pow_scaled(kf, n)
-            ldexp_cr(zn/ps, ez - ep)
+            # k^n underflows for n < 0 although z^k/k^n may be finite
+            if ez + exponent(maxabs(zn)) - n*log2(kf) > 1100
+                # z^k/k^n overflows (pow_scaled would be slow for large -n)
+                ldexp_cr(zn, 4096)
+            else
+                (ps, ep) = pow_scaled(kf, n)
+                ldexp_cr(zn/ps, ez - ep)
+            end
         else
             ldexp_cr(zn/p, ez)
         end

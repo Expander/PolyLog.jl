@@ -44,6 +44,6 @@ li0_ratio(x::Number) = x/(1 - x)
 # returns z/(1 - z), where Im(1/(1 - z)) = Im(z/(1 - z)) is used, because
 # it is precise also for large |z|
 function li0_ratio(z::Complex)
-    w = inv(1 - z)
+    w = cinv(1 - z)
     Complex(real(z*w), imag(w))
 end

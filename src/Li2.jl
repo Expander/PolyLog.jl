@@ -226,7 +226,7 @@ function _li2(z::Complex{T})::Complex{T} where T
             l = -clog(z)
             -li2_approx(l) - l*_li1(z) + zeta2(T)
         else # |z| > 1 and |z - 1| > 1
-            -li2_approx(_li1(inv(z))) - one(T)/2*clog(-z)^2 - zeta2(T)
+            -li2_approx(_li1(cinv(z))) - one(T)/2*clog(-z)^2 - zeta2(T)
         end
     end
 end

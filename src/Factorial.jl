@@ -131,8 +131,29 @@ function fac(n::Integer, ::Type{T})::T where T
             T(Inf)
         end
     else
-        float(factorial(big(n)))
+        fac_big(n)
     end
+end
+
+# returns n! for BigFloat.  For large n, gamma(n + 1) is faster than
+# the exact n!, while both are correctly rounded.
+fac_big(n::Integer) = n <= 3000 ? float(factorial(big(n))) : mpfr_gamma(int_big(n) + 1)
+
+# returns n as BigFloat, exactly also if precision(BigFloat) is lower
+int_big(n::Integer) = setprecision(() -> BigFloat(n), BigFloat, max(64, ndigits(n, base = 2)))
+
+# returns gamma(x), rounded to precision(BigFloat)
+function mpfr_gamma(x::BigFloat)
+    r = BigFloat()
+    ccall((:mpfr_gamma, libmpfr), Int32, (Ref{BigFloat}, Ref{BigFloat}, Int32), r, x, ROUNDING_MODE[])
+    r
+end
+
+# returns log(gamma(x)) for x > 0, rounded to precision(BigFloat)
+function mpfr_lngamma(x::BigFloat)
+    r = BigFloat()
+    ccall((:mpfr_lngamma, libmpfr), Int32, (Ref{BigFloat}, Ref{BigFloat}, Int32), r, x, ROUNDING_MODE[])
+    r
 end
 
 # returns 1/n! for n >= 0
@@ -146,14 +167,16 @@ function inv_fac(n::Integer, ::Type{T})::T where T
             zero(T)
         end
     else
-        float(inv(factorial(big(n))))
+        inv(fac_big(n))
     end
 end
 
 # returns l^m/m! for m >= 0, avoiding intermediate overflow of l^m
 # and m!
 function pow_inv_fac(l, m::Integer, ::Type{T}) where T
-    if !issimplefloat(T) || m < length(INVERSE_FACTORIALS)
+    issimplefloat(T) || return pow_inv_fac_big(l, m, T)
+
+    if m < length(INVERSE_FACTORIALS)
         r = l^m*inv_fac(m, T)
         isfinite(r) && return r
     end
@@ -165,3 +188,98 @@ function pow_inv_fac(l, m::Integer, ::Type{T}) where T
     end
     r
 end
+
+# Method of pow_inv_fac for BigFloat.  For complex l, the relative
+# rounding error of l^m is of order m eps (repeated squaring), so l^m/m!
+# is calculated with guard bits.  If l^m or m! is not representable,
+# both are calculated scaled in O(log(m)) operations.
+function pow_inv_fac_big(l::L, m::Integer, ::Type{T})::L where {L, T}
+    guard = ndigits(m, base = 2) + 8
+    r = setprecision(BigFloat, precision(BigFloat) + guard) do
+        f = inv_fac(m, T)
+        r = l^m*f
+        isfinite(r) && !iszero(f) ? r : pow_inv_fac_scaled(l, m, T)
+    end
+    r*one(BigFloat) # round to working precision
+end
+
+# returns l^m/m! for l != 0 and m >= 0, calculated from 2^e1 p = l^m
+# and 2^e2 f = m!, see pow_norm and fac_scaled
+function pow_inv_fac_scaled(l, m::Integer, ::Type{T}) where T
+    (p, e1) = pow_norm(l, m)
+    (f, e2) = fac_scaled(m, T)
+    ldexp_cr(p/f, e1 - e2)
+end
+
+# returns (f, e) with 2^e f = m!, avoiding an overflow of m!
+function fac_scaled(m::Integer, ::Type{T}) where T
+    f = fac(m, T)
+    isfinite(f) && return (f, wide_exp(m, 0))
+    # m! overflows: log(m!) is calculated with additional bits for the
+    # integer part of log2(m!)
+    q = precision(BigFloat) + 2*ndigits(m, base = 2) + 16
+    L = setprecision(() -> mpfr_lngamma(int_big(m) + 1), BigFloat, q)::BigFloat
+    e = floor(L/log(BigFloat(2))) # integer, exact
+    f = setprecision(() -> exp(L - e*log(BigFloat(2))), BigFloat, q)::BigFloat
+    (f*one(BigFloat), wide_exp(m, BigInt(e)))
+end
+
+# Method for Float64, see fac_scaled for BigFloat.  The compensated
+# product is precise to 1 ulp.  For m > 2^14, where it is slow, m! is
+# obtained from Stirling's formula instead, which is less precise.  It
+# is used only in pole_prefactor_precise, i.e. for Li(-m,z) with
+# |log(z)| < 1000, which overflows for m > 2^14.
+function fac_scaled(m::Integer, ::Type{Float64})
+    m > 2^14 && return fac_stirling(m)
+    f = fac(min(m, 170), Float64)
+    e = exponent(f)
+    f = ldexp(f, -e)
+    df = 0.0 # rounding error of f
+    for k in 171:m
+        g = f*k
+        df = df*k + fma(f, Float64(k), -g)
+        f = g
+        if f > 2.0^256
+            ef = exponent(f)
+            f = ldexp(f, -ef)
+            df = ldexp(df, -ef)
+            e += ef
+        end
+    end
+    (f + df, wide_exp(m, e))
+end
+
+# returns (f, e) with 2^e f ~ m! for m > 2^14 from Stirling's formula.
+# For m >= 2^60 only a lower bound of log2(m!) ~ m (log2(m) - 1.44) is
+# returned, where log2(m) - 1.44 > ndigits(m, base = 2) - 3.
+function fac_stirling(m::Integer)
+    m >= 2^60 && return (1.0, wide_exp(m, m)*(ndigits(m, base = 2) - 3))
+    x = Float64(m)
+    L = ((x + 0.5)*log(x) - x + 0.5*log(2*pi) + 1/(12*x))/log(2.0) # log2(m!)
+    e = floor(L)
+    (exp2(L - e), wide_exp(m, Int128(e)))
+end
+
+# returns (p, e) with 2^e p = l^m for real or complex l != 0 and m >= 0,
+# avoiding intermediate overflow and underflow.  The powers are
+# calculated by repeated squaring, where p is normalized such that
+# |p| ~ 1 after each step.
+function pow_norm(l, m::Integer)
+    el = exponent(maxabs(l))
+    w = ldexp_cr(l, -el)
+    (p, e) = (one(w), wide_exp(m, 0))
+    for i in (ndigits(m, base = 2) - 1):-1:0
+        p *= p
+        e *= 2
+        isodd(m >> i) && (p *= w)
+        ep = exponent(maxabs(p))
+        p = ldexp_cr(p, -ep)
+        e += ep
+    end
+    (p, e + wide_exp(m, el)*m)
+end
+
+# returns the exponent e as an integer type, which is wide enough to
+# hold the exponent of m!, l^m and of products of such quantities
+wide_exp(m::Integer, e) = Int128(e)
+wide_exp(m::BigInt, e) = BigInt(e)

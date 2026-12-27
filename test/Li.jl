@@ -243,4 +243,13 @@ end
         @test PolyLog.li(n, Complex(x, 0.5)) isa ComplexF64
     end
     @test PolyLog.reli(big(2)^63, big(-3.0)) ≈ -3 rtol=eps(BigFloat)
+
+    # large negative orders are widened, such that -n, 1 - n etc. do not
+    # overflow (previously DomainError for n = typemin(Int))
+    @test PolyLog.signed_n(typemin(Int)) === Int128(typemin(Int))
+    @test PolyLog.signed_n(typemin(Int)÷4) === typemin(Int)÷4
+    @test PolyLog.signed_n(Int128(typemin(Int))) === Int128(typemin(Int))
+    @test PolyLog.signed_n(-Int128(2)^100) isa BigInt
+    @test PolyLog.signed_n(-Int128(2)^100) == -big(2)^100
+    @test PolyLog.reli(Int128(typemin(Int)), 0.5) === PolyLog.reli(typemin(Int), 0.5)
 end

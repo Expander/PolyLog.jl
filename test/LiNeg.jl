@@ -195,6 +195,68 @@
         @test imag(PolyLog.li(-100, z)) ==  s*Inf
     end
 
+    # huge -n: the run-time is O(log(-n)) (previously O(-n), which
+    # does not terminate in practice for -n ~ 2^62), and -n, 1 - n etc.
+    # do not overflow (previously DomainError for n = typemin(Int)).
+    # All Float64 values overflow.  Li(-m,-1) = 0 for even m, otherwise
+    # its sign is (-1)^((m+1)/2), and Re[Li(-m,i)] = 2^m Li(-m,-1).
+    for n in (-10^8, -10^8 - 1, typemin(Int) + 1, typemin(Int), -Int128(2)^100, -big(2)^100 + 1)
+        m = -n
+        s = iseven(m) ? 0 : (iseven((m + 1) ÷ 2) ? 1 : -1)
+        @test PolyLog.reli(n,  0.5) == Inf
+        @test PolyLog.reli(n,  2.0) == (iseven(n) ? -Inf : Inf)
+        @test PolyLog.reli(n, -1.0) == s*Inf || (s == 0 && PolyLog.reli(n, -1.0) == 0)
+        if isodd(m)
+            @test PolyLog.li(n, 1.0im) == Complex(s*Inf, 0)
+        else
+            @test real(PolyLog.li(n, 1.0im)) == 0
+            @test imag(PolyLog.li(n, 1.0im)) == (iseven(m ÷ 2) ? Inf : -Inf)
+        end
+        @test all(isinf, reim(PolyLog.li(n, 0.5 + 0.5im)))
+    end
+    @test PolyLog.reli(typemin(Int), big(0.5)) == Inf
+    # signs from mpmath, m! sum(k=-60:60, (2 pi i k - log(z))^(-m-1))
+    for (n, z, expected) in ((-16385,    0.5 + 0.5im, Complex(-Inf, -Inf)),
+                             (-16385,   -2.0 + 1.0im, Complex( Inf, -Inf)),
+                             (-16385,  1e-300*(1+im), Complex( Inf, -Inf)),
+                             (-16385,   -0.5 + 0.3im, Complex(-Inf,  Inf)),
+                             (-10^8,     0.5 + 0.5im, Complex( Inf,  Inf)),
+                             (-10^8,     0.1 + 0.9im, Complex(-Inf,  Inf)),
+                             (-10^8,     3.0 - 0.01im, Complex(-Inf, -Inf)),
+                             (-10^8 - 1, -2.0 + 1.0im, Complex( Inf, -Inf)),
+                             (-10^8 - 1,  0.9 - 0.3im, Complex(-Inf,  Inf)))
+        @test PolyLog.li(n, z) == expected
+    end
+    # close to the positive real axis (signs from mpmath as well)
+    for (n, z, expected) in ((-16385, 1e-300 + 1e-310im, Complex( Inf,  Inf)),
+                             (-16385,  1e300 + 1e282im,  Complex( Inf, -Inf)),
+                             (-16386,  1e300 - 1e283im,  Complex(-Inf, -Inf)),
+                             (-10^8, 1.0000001 + 1e-20im, Complex(-Inf,  Inf)))
+        @test PolyLog.li(n, z) == expected
+    end
+    for (n, x, expected) in ((-16385,     -0.3,  Inf), (-16385,    -0.999, -Inf),
+                             (-10^8,      -0.3, -Inf), (-10^8,     -84.5,   Inf),
+                             (-10^8 - 1,  -2.0, -Inf), (-10^8 - 1, -0.999,  Inf))
+        @test PolyLog.reli(n, x) == expected
+    end
+    # BigFloat: other poles are negligible, Li(-m,z) = m!/(-log(z))^(m+1)
+    setprecision(BigFloat, 256) do
+        for (m, z) in ((2^20, Complex(big"0.5", big"0.1")), (2^40, Complex(big"0.9", big"-0.3")),
+                       (2^56, Complex(big(1), big(2.0)^-100)), (2^57, Complex(exp(-big(10)^8), big(0))))
+            expected = setprecision(BigFloat, 456) do
+                exp(PolyLog.mpfr_lngamma(BigFloat(m) + 1) - (m + 1)*log(-log(Complex{BigFloat}(z))))
+            end
+            @test PolyLog.li(-m, z) ≈ expected rtol=2*eps(BigFloat)
+        end
+        @test PolyLog.reli(-2^57, exp(-big(10)^8)) ≈ real(PolyLog.li(-2^57, Complex(exp(-big(10)^8)))) rtol=2*eps(BigFloat)
+        @test all(isinf, reim(PolyLog.li(-2^60, Complex(big"0.5", big"0.1"))))
+    end
+
+    # BigFloat, |z|^2 is not representable (previously 0 from 1/z = 0)
+    zb = Complex(ldexp(big(1.0), 3000000000000000000), big(1))
+    @test real(PolyLog.li( -3, zb)) ≈  ldexp(big(1.0), -3000000000000000000) rtol=eps(BigFloat)
+    @test real(PolyLog.li(-20, zb)) ≈ -ldexp(big(1.0), -3000000000000000000) rtol=eps(BigFloat)
+
     # |z| = 1 up to rounding errors
     for n in -6:-1, t in 0.6:0.1:3.1
         @test PolyLog.li(n, cis(t)) ≈ ComplexF64(PolyLog.li(n, Complex{BigFloat}(cis(t)))) rtol=64*eps(Float64)
@@ -214,6 +276,16 @@
             @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
             @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
         end
+        # z close to the positive real axis, where the imaginary parts of
+        # the side sums of li_series_pole cancel, which is used for -n > 200
+        for n in (-300, -1000, -5000), z in (1e10 + 1e-30im, 1e10 - 1e-100im, 1e-20 + 1e-100im, 1e-20 - 1e-30im,
+                                             0.3 + 1e-30im, 1.0000000001 + 1e-15im, 0.999999 - 1e-15im)
+            zb = Complex{BigFloat}(z)
+            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
+            res = PolyLog.li(n, zb)
+            @test real(res) ≈ real(expected) rtol=2*eps(BigFloat)
+            @test imag(res) ≈ imag(expected) rtol=2*eps(BigFloat)
+        end
     end
 
     @testset "internal functions" begin
@@ -227,10 +299,14 @@
             expected = factorial(big(m))*inv(-Complex(BigFloat(L), BigFloat(pi)))^(m + 1)
             @test (Complex{BigFloat}(p) + dp)*BigFloat(2)^e ≈ expected rtol=4*eps(Float64)
         end
-        # n! >> floatmax, see fac_scaled
-        for m in (0, 10, 170, 171, 250, 1000)
-            (f, e) = PolyLog.fac_scaled(m)
-            @test ldexp(BigFloat(f), e) ≈ factorial(big(m)) rtol=4*eps(Float64)
+        # huge m: prefactor with the exponent in a wide integer type
+        for m in (2^14 + 1, 10^8), w0 in (0.5 + 0.5im, 1e-300 - 2e-300im)
+            (p, e) = PolyLog.pole_prefactor(m, w0)
+            expected = setprecision(BigFloat, 600) do
+                exp(PolyLog.mpfr_lngamma(BigFloat(m) + 1) - (m + 1)*log(Complex{BigFloat}(w0)))
+            end
+            @test e isa Int128
+            @test setprecision(() -> PolyLog.ldexp_complex(Complex{BigFloat}(p), e), BigFloat, 600) ≈ expected rtol=1e-6
         end
 
         # r + dr = 2 pi - t
