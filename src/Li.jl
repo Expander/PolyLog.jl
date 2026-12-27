@@ -65,7 +65,7 @@ function _reli(n::Integer, x::Real)
         elseif x < one(x)
             (x, zero(x), one(x))
         else # x > one(x)
-            (inv(x), log_guarded(() -> inv_rem_pos(n, log(x0), typeof(x0)), n, x0), oddsgn(n, typeof(x)))
+            (inv(x), log_guarded(() -> inv_rem_pos_real(n, x0), n, x0), oddsgn(n, typeof(x)))
         end
 
         li = if x > 3/4 && is_taylor_slow(n, x, 1)
@@ -567,25 +567,92 @@ fma_re(a, s::Complex, b) = Complex(fma_re(a, real(s), b), a*imag(s))
 # such that the imaginary part is precise for z close to the cut.
 function li_rem(n::Integer, z::Complex{T}) where T
     if real(z) > zero(T)
-        l = log(z)
-        jump = convert(T, pi)*pow_inv_fac(l, n - 1, T)
-        rem = inv_rem_pos(n, l, T)
+        (l, dl) = log_dl(z, false)
+        (rem, qn, complete) = inv_rem_sum_q(zeta, n, l, T, dl)
+        # If the summation in inv_rem_sum_q is complete, the precise
+        # l^n/n! is returned, from which l^(n-1)/(n-1)! = n/l l^n/n! is
+        # calculated consistently.  Otherwise it is negligible.
+        # (n/l without a complex division, |l| >= log(7/5))
+        p = complete ? qn*(n*conj(l)/abs2(l)) : pow_inv_fac(l, n - 1, T)
+        jump = convert(T, pi)*p
         signbit(imag(z)) ? rem - jump*im : rem + jump*im
     else
-        inv_rem(n, clog(-z), T)
+        (l, dl) = log_dl(-z, true)
+        inv_rem(n, l, T, dl)
     end
+end
+
+# returns the continuous part of the r.h.s. of the inversion formula for
+# real x > 1, see inv_rem_pos
+function inv_rem_pos_real(n::Integer, x::Real)
+    (l, dl) = log_dl(x)
+    inv_rem_pos(n, l, typeof(x), dl)
 end
 
 # returns r.h.s. of inversion formula for real x < -1:
 #
 # Li(n,-x) + (-1)^n Li(n,-1/x)
 #    = -log(n,x)^n/n! + 2 sum(r=1:(n÷2), log(x)^(n-2r)/(n-2r)! Li(2r,-1))
-reli_rem(n::Integer, x::Real) = inv_rem(n, log(-x), typeof(x))
+function reli_rem(n::Integer, x::Real)
+    (l, dl) = log_dl(-x)
+    inv_rem(n, l, typeof(x), dl)
+end
+
+# returns (l, dl), where l = log(z) (clog(z) if c is true) and dl is the
+# rounding error of Re(l), such that Re(l) + dl = log(|z|) with an
+# absolute error of at most about eps/4, see log_hi_lo.  The absolute
+# rounding error of l of order eps |l| is amplified by a factor of up to
+# n/|l| in the inversion formula, while the rounding error of z changes
+# log(z) by only eps/2.
+# Therefore, dl is used to correct the inversion formula to first order,
+# see inv_rem_sum.  dl is calculated only for Float64 and |z| > 3000,
+# i.e. Re(l) > 8, and is zero otherwise.  For BigFloat, guard bits are
+# used instead, see log_guarded.
+log_dl(x::Real) = (log(x), zero(x))
+log_dl(z::Complex, c::Bool) = (c ? clog(z) : log(z), zero(real(z)))
+
+function log_dl(x::Float64)
+    (x > 3e3 && isfinite(x)) || return (log(x), zero(x))
+    log_hi_lo(x)
+end
+
+function log_dl(z::ComplexF64, c::Bool)
+    r = abs(z)
+    (r > 3e3 && isfinite(r)) || return (c ? clog(z) : log(z), zero(r))
+    (hi, lo) = log_hi_lo(r)
+    (x, y) = reim(z)
+    # imaginary part as in log and clog
+    a = c && iszero(y) ? (x > 0 ? zero(r) : convert(Float64, pi)) : angle(z)
+    (Complex(hi, a), lo)
+end
+
+# returns (hi, lo) with log(r) = hi + lo for finite r > 0, using
+# log(r) = e log(2) + log(m) with r = m 2^e and 1/sqrt(2) <= m < sqrt(2),
+# where log(2) = LN2_HI + LN2_LO and LN2_HI has 32 significant bits, such
+# that e LN2_HI is exact.  The absolute error is at most about eps/4,
+# dominated by the rounding errors of log(m) and the fma, because
+# |log(m)| <= log(2)/2.  This is independent of |log(r)|, in contrast to
+# the error of order eps |log(r)| of log(r).
+const LN2_HI = 6.93147180369123816490e-01
+const LN2_LO = 1.90821492927058770002e-10
+
+function log_hi_lo(r::Float64)
+    e = exponent(r)
+    m = significand(r) # 1 <= m < 2
+    if m > sqrt(2.0)
+        m /= 2
+        e += 1
+    end
+    s1 = e*LN2_HI      # exact
+    s2 = fma(e, LN2_LO, log(m))
+    hi = s1 + s2
+    (hi, (s1 - hi) + s2) # |s1| >= |s2| or s1 = 0
+end
 
 # returns r.h.s. of inversion formula, given l = log(-z):
 #
 # -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! Li(n-j,-1))
-inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T = inv_rem_sum(neg_eta, n, l, T)
+inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}, dl = zero(T)) where T = inv_rem_sum(neg_eta, n, l, T, dl)
 
 # returns the continuous part of the r.h.s. of the inversion formula,
 # given l = log(z):
@@ -595,15 +662,29 @@ inv_rem(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T = inv_rem_sum(neg_et
 #      +- i pi l^(n-1)/(n-1)!
 #
 # where the upper (lower) sign is for z above (below) the branch cut
-inv_rem_pos(n::Integer, l::ComplexOrReal{T}, ::Type{T}) where T = inv_rem_sum(zeta, n, l, T)
+inv_rem_pos(n::Integer, l::ComplexOrReal{T}, ::Type{T}, dl = zero(T)) where T = inv_rem_sum(zeta, n, l, T, dl)
 
 # returns -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! f(n-j))
 #
 # The powers l^j/j! are accumulated incrementally, such that no
 # intermediate l^j or j! overflows.
-function inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F, T}
+#
+# For large |l| and n, the rounding errors of l and l^2 are amplified by
+# a factor of order n, because the computed powers are
+# q(j) = l^j/j! (1 + j a + b), with a = e1 + e2/2, where e1 and e2 are
+# the relative rounding errors of l and l^2, and b = 0 (-e2/2) for even
+# (odd) n.  Therefore, for simple floats the sum R' with the terms
+# weighted by j is calculated as well, and the result R is corrected as
+# R - a R' - b R, given the error dl = l_exact - l, see log_dl.
+inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}, dl = zero(T)) where {F, T} =
+    first(inv_rem_sum_q(f, n, l, T, dl))
+
+# returns (r, q, complete), where r = inv_rem_sum(f, n, l, T, dl) and
+# q = l^n/n! for the exact l + dl, if the summation is complete
+function inv_rem_sum_q(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}, dl = zero(T)) where {F, T}
     # only BigFloat can reach |l| > 1000
-    abs(l) > 2*precision(T) + 1000 && return inv_rem_sum_large(f, n, l, T)
+    abs(l) > 2*precision(T) + 1000 && return (inv_rem_sum_large(f, n, l, T), zero(l), false)
+    issimplefloat(T) && abs(real(l)) > 8 && return inv_rem_sum_corr(f, n, l, T, dl)
     l2 = l*l
     (j0, q) = iseven(n) ? (0, one(l)) : (1, l) # q collects l^j/j!
     sum = zero(l)
@@ -612,11 +693,61 @@ function inv_rem_sum(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}) where {F,
         old_sum = sum
         sum += f(n - j, T)*q
         # for j > |l| the terms decrease monotonically
-        j > abs(l) && sum == old_sum && return 2*sum
+        j > abs(l) && sum == old_sum && return (2*sum, q, false)
         q *= l2/(T(j + 1)*T(j + 2))
     end
 
-    2*sum - q
+    (2*sum - q, q, true)
+end
+
+# inv_rem_sum_q for simple floats with the first-order correction of the
+# rounding errors of l and l^2, see inv_rem_sum
+function inv_rem_sum_corr(f::F, n::Integer, l::ComplexOrReal{T}, ::Type{T}, dl) where {F, T}
+    (l2, e2) = square_err(l)
+    (j0, q) = iseven(n) ? (0, one(l)) : (1, l) # q collects l^j/j!
+    sum = zero(l)
+    dsum = zero(l) # terms weighted by j
+    complete = true
+
+    for j in j0:2:(n - 2)
+        old_sum = sum
+        term = f(n - j, T)*q
+        sum += term
+        dsum += T(j)*term
+        # for j > |l| the terms decrease monotonically
+        if j > abs(l) && sum == old_sum
+            complete = false
+            break
+        end
+        q *= l2/(T(j + 1)*T(j + 2))
+    end
+
+    (r, dr) = complete ? (2*sum - q, 2*dsum - n*q) : (2*sum, 2*dsum)
+    # dl/l without a complex division, |l| > 8
+    a = e2/2 - dl*conj(l)/abs2(l)
+    b = isodd(n) ? -e2/2 : zero(e2)
+    # l^n/n! has the relative error n a + b
+    (r - a*dr - b*r, q - (n*a + b)*q, complete)
+end
+
+# returns (s, e) with s = l^2 rounded and e = (s - l^2)/l^2 the relative
+# rounding error of s, calculated from the exact errors of the products
+function square_err(l::Real)
+    s = l*l
+    (s, -fma(l, l, -s)/s)
+end
+
+function square_err(l::Complex)
+    (x, y) = reim(l)
+    p1 = x*x; e1 = fma(x, x, -p1)
+    p2 = y*y; e2 = fma(y, y, -p2)
+    p3 = x*y; e3 = fma(x, y, -p3)
+    re = p1 - p2
+    t = re - p1
+    e4 = (p1 - (re - t)) + (-p2 - t) # p1 - p2 = re + e4 exactly
+    s = Complex(re, 2*p3)
+    # division by s without a complex division
+    (s, -Complex(e1 - e2 + e4, 2*e3)*conj(s)/abs2(s))
 end
 
 # returns -l^n/n! + 2 sum(j=n-2,n-4,...,≥0, l^j/j! f(n-j)) for |l| >> 1

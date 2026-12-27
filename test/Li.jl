@@ -278,6 +278,36 @@ end
         @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=4*eps(Float64)
         @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=4*eps(Float64)
     end
+    # Float64, large |z|: the rounding error of log(z) is amplified by a
+    # factor of up to n in the inversion formula, which is corrected to
+    # first order (previously errors of up to 480 ulps)
+    for n in (20, 100, 1000), z in (3e10 + 4e10im, -1e20 + 2e19im, 1e100*cispi(0.3), -1e100*cispi(0.1), 5.5e295 + 7.3e295im, -6.5e269 - 4.5e269im, 1.4e115 - 2.3e115im)
+        expected = ComplexF64(setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600))
+        @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=10*eps(Float64)
+        @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=10*eps(Float64)
+    end
+    for n in (10, 11, 100, 1000), x in (1e10, -1e10, 1e100, -1e100, 1e300, -1e300)
+        expected = Float64(setprecision(() -> PolyLog.reli(n, BigFloat(x)), BigFloat, 600))
+        @test PolyLog.reli(n, x) ≈ expected rtol=10*eps(Float64)
+    end
+    for r in (3e3, 1e10, 2.0^1000, 1.7e308, 1e-300, 5e-324, 2.5)
+        (hi, lo) = PolyLog.log_hi_lo(r)
+        @test hi == log(r) || abs(hi - log(r)) <= eps(log(r))
+        @test abs(BigFloat(hi) + BigFloat(lo) - setprecision(() -> log(BigFloat(r)), BigFloat, 300)) <= eps(Float64)/2
+    end
+    @test PolyLog.log_dl(1e3) == (log(1e3), 0.0)
+    @test PolyLog.log_dl(Inf) == (Inf, 0.0)
+    @test PolyLog.log_dl(Complex(1e3, 1.0), false) == (log(Complex(1e3, 1.0)), 0.0)
+    @test PolyLog.log_dl(Complex(-1e5, -0.0), true)[1] == Complex(PolyLog.log_hi_lo(1e5)[1], pi)
+    @test PolyLog.log_dl(Complex(-1e5, -0.0), false)[1] == Complex(PolyLog.log_hi_lo(1e5)[1], -pi)
+    @test PolyLog.log_dl(Complex(1e5, -0.0), true)[1] === Complex(PolyLog.log_hi_lo(1e5)[1], 0.0)
+    @test PolyLog.log_dl(Complex(Inf, 1.0), true) == (Complex(Inf, 0.0), 0.0)
+    @test PolyLog.log_dl(Complex{BigFloat}(1e5, 1.0), true)[2] == 0
+    for l in (23.1, 23.1 + 0.7im, 1e3 - 3.1im)
+        (s, e) = PolyLog.square_err(l)
+        @test s == l*l
+        @test iszero(Complex{BigFloat}(s) - Complex{BigFloat}(l)^2) || abs(Complex{BigFloat}(s)/Complex{BigFloat}(l)^2 - 1 - e) <= 4*eps(Float64)^2
+    end
     @test PolyLog.unity_re_guard(10, big(0.5)) == 0
     @test PolyLog.unity_re_guard(10, Complex(0.5, 0.4)) == 0
     @test PolyLog.unity_re_guard(10, Complex(0.0, 0.4)) == 10
