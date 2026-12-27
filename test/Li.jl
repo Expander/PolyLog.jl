@@ -272,7 +272,7 @@ end
         end
     end
     # the same for |z| >= 7/5, where the inversion formula is imprecise
-    for n in (100, 300, 10^6), z in (2im, -10im, 1e3im, 1e3*cispi(0.49), -0.01 + 1e3im)
+    for n in (100, 300, 10^6), z in (2im, -10im, 1e3im, 1e3*cis(0.49*pi), -0.01 + 1e3im)
         # for n = 10^6, Re(Li(n,z)) underflows
         expected = ComplexF64(setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600))
         @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=4*eps(Float64)
@@ -281,7 +281,7 @@ end
     # Float64, large |z|: the rounding error of log(z) is amplified by a
     # factor of up to n in the inversion formula, which is corrected to
     # first order (previously errors of up to 480 ulps)
-    for n in (20, 100, 1000), z in (3e10 + 4e10im, -1e20 + 2e19im, 1e100*cispi(0.3), -1e100*cispi(0.1), 5.5e295 + 7.3e295im, -6.5e269 - 4.5e269im, 1.4e115 - 2.3e115im)
+    for n in (20, 100, 1000), z in (3e10 + 4e10im, -1e20 + 2e19im, 1e100*cis(0.3*pi), -1e100*cis(0.1*pi), 5.5e295 + 7.3e295im, -6.5e269 - 4.5e269im, 1.4e115 - 2.3e115im)
         expected = ComplexF64(setprecision(() -> PolyLog.li(n, Complex{BigFloat}(z)), BigFloat, 600))
         @test real(PolyLog.li(n, z)) ≈ real(expected) rtol=10*eps(Float64)
         @test imag(PolyLog.li(n, z)) ≈ imag(expected) rtol=10*eps(Float64)
@@ -355,11 +355,17 @@ end
             x = sign(t)*exp(big(1700))
             @test PolyLog.reli(n, x) ≈ setprecision(() -> PolyLog.reli(n, x), BigFloat, 400) rtol=2*eps(BigFloat)
         end
-        # Li(n,z) -> z for n -> Inf
-        z = exp(Complex(big(2)^38, big(1)))
-        @test PolyLog.li(2^40, z) ≈ z rtol=eps(BigFloat)
-        @test PolyLog.reli(2^40,  exp(big(2)^38)) ≈  exp(big(2)^38) rtol=eps(BigFloat)
-        @test PolyLog.reli(2^40, -exp(big(2)^38)) ≈ -exp(big(2)^38) rtol=eps(BigFloat)
+        # Li(n,z) -> z for n -> Inf.  On Windows, where Clong has 32 bits,
+        # the BigFloat exponent range is limited to ±(2^30 - 1), such that
+        # exp(2^38) overflows.
+        for e in (29, 38)
+            x = exp(big(2)^e)
+            isfinite(x) || continue
+            z = exp(Complex(big(2)^e, big(1)))
+            @test PolyLog.li(2^40, z) ≈ z rtol=eps(BigFloat)
+            @test PolyLog.reli(2^40,  x) ≈  x rtol=eps(BigFloat)
+            @test PolyLog.reli(2^40, -x) ≈ -x rtol=eps(BigFloat)
+        end
         # n ~ |log(z)| >> p^2: uniform asymptotic expansion of the
         # incomplete gamma function in O(p^2) instead of O(sqrt(|log(z)| p))
         # operations (previously 22 s for n = 2^40).  For n = 500002 the
