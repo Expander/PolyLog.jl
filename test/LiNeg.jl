@@ -186,7 +186,7 @@
     # (-n)!/(-log(z))^(1-n) overflows with the correct sign (previously
     # DomainError for Float64 and an endless loop or NaN for BigFloat)
     for (y, s) in ((nextfloat(0.0), 1), (-1e-310, -1), (floatmin(Float64), 1),
-                   (nextfloat(big(0.0)), 1), (-ldexp(big(1.0), -2305843009213693952), -1))
+                   (nextfloat(big(0.0)), 1), (-nextfloat(big(0.0)), -1))
         z = Complex(one(y), y)
         @test real(PolyLog.li(-1, z))   == -Inf
         @test imag(PolyLog.li(-2, z))   == -s*Inf
@@ -253,9 +253,10 @@
     end
 
     # BigFloat, |z|^2 is not representable (previously 0 from 1/z = 0)
-    zb = Complex(ldexp(big(1.0), 3000000000000000000), big(1))
-    @test real(PolyLog.li( -3, zb)) ≈  ldexp(big(1.0), -3000000000000000000) rtol=eps(BigFloat)
-    @test real(PolyLog.li(-20, zb)) ≈ -ldexp(big(1.0), -3000000000000000000) rtol=eps(BigFloat)
+    ex = 3*(exponent(prevfloat(big(Inf)))÷4) # platform dependent
+    zb = Complex(ldexp(big(1.0), ex), big(1))
+    @test real(PolyLog.li( -3, zb)) ≈  ldexp(big(1.0), -ex) rtol=eps(BigFloat)
+    @test real(PolyLog.li(-20, zb)) ≈ -ldexp(big(1.0), -ex) rtol=eps(BigFloat)
 
     # |z| = 1 up to rounding errors
     for n in -6:-1, t in 0.6:0.1:3.1
