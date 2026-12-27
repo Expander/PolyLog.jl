@@ -252,4 +252,21 @@ end
     @test PolyLog.signed_n(-Int128(2)^100) isa BigInt
     @test PolyLog.signed_n(-Int128(2)^100) == -big(2)^100
     @test PolyLog.reli(Int128(typemin(Int)), 0.5) === PolyLog.reli(typemin(Int), 0.5)
+
+    # BigFloat, large |z|: the inversion formula is calculated with guard
+    # bits, because the rounding error of log(z) is amplified (previously
+    # errors of up to 250 eps)
+    setprecision(BigFloat, 256) do
+        for n in (7, 20, 100, 1000), z in (3e25 - 4e25im, -1e30 + 1e20im, 2e50 + 1e-10im, 1e300 + 1e300im)
+            zb = Complex{BigFloat}(z)
+            expected = setprecision(() -> PolyLog.li(n, zb), BigFloat, 400)
+            @test PolyLog.li(n, zb) ≈ expected rtol=2*eps(BigFloat)
+        end
+        for n in (7, 20, 100, 1000), x in (1e30, -1e30, 1e300, -1e300)
+            expected = setprecision(() -> PolyLog.reli(n, big(x)), BigFloat, 400)
+            @test PolyLog.reli(n, big(x)) ≈ expected rtol=2*eps(BigFloat)
+            expected = setprecision(() -> imag(PolyLog.li(n, big(x))), BigFloat, 400)
+            @test imag(PolyLog.li(n, big(x))) ≈ expected rtol=2*eps(BigFloat)
+        end
+    end
 end

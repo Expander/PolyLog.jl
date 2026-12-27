@@ -59,12 +59,13 @@ function _reli(n::Integer, x::Real)
         li_series_unity_pos(n, x)
     else # n > 4, or n = 3, 4 for types other than Float16, Float32, Float64
         # transform x to [-1,1]
+        x0 = x # not reassigned, such that the closures need not box it
         (x, rest, sgn) = if x < -one(x)
-            (inv(x), reli_rem(n, x), oddsgn(n, typeof(x)))
+            (inv(x), log_guarded(() -> reli_rem(n, x0), n, x0), oddsgn(n, typeof(x)))
         elseif x < one(x)
             (x, zero(x), one(x))
         else # x > one(x)
-            (inv(x), inv_rem_pos(n, log(x), typeof(x)), oddsgn(n, typeof(x)))
+            (inv(x), log_guarded(() -> inv_rem_pos(n, log(x0), typeof(x0)), n, x0), oddsgn(n, typeof(x)))
         end
 
         li = if x > 3/4 && is_taylor_slow(n, x, 1)
@@ -136,7 +137,8 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
         if real(z) <= one(typeof(real(z))) || n <= 0
             return Complex(reli(n, real(z)), imag(z))
         else
-            return Complex(reli(n, real(z)), -convert(T, pi)*pow_inv_fac(log(real(z)), n - 1, T))
+            x = real(z)
+            return Complex(reli(n, x), -log_guarded(() -> convert(T, pi)*pow_inv_fac(log(x), n - 1, T), n, x))
         end
     end
 
@@ -162,14 +164,14 @@ function _li(n::Integer, z::Complex{T})::Complex{T} where T
     elseif abs2(z) <= (3/4)^2
         li_series_taylor(n, z)
     elseif abs2(z) >= (7/5)^2
-        oddsgn(n, typeof(real(z)))*li_series_taylor(n, cinv(z)) + li_rem(n, z)
+        oddsgn(n, typeof(real(z)))*li_series_taylor(n, cinv(z)) + log_guarded(() -> li_rem(n, z), n, z)
     elseif 2*real(z) < -abs(z)
         # z is close to the negative real axis, where Im(Li(n,z)) may be
         # small and must not be calculated from large cancelling terms
         (w, rest, sgn) = if abs2(z) <= one(T)
             (z, zero(z), one(T))
         else
-            (cinv(z), li_rem(n, z), oddsgn(n, T))
+            (cinv(z), log_guarded(() -> li_rem(n, z), n, z), oddsgn(n, T))
         end
 
         if is_taylor_slow(n, abs(w), 2)
@@ -204,6 +206,19 @@ signed_n(n::Bool) = Int(n)
 # x = 1 should be used directly, without using the inversion formula
 function use_series_unity(n::Integer, x::Real)
     issimplefloat(x) ? x < 10 : (3*x < 4 && is_taylor_slow(n, inv(x), 1))
+end
+
+# returns f(), calculated for BigFloat with additional guard bits, where
+# f is a part of Li(n,z) that depends on l = log(z) or log(-z), such as
+# the r.h.s. of the inversion formula.  The rounding error of l, which
+# is of order eps |l|, is amplified by a factor of up to n, while the
+# rounding error of z changes l only by order eps.  Thus, log2(|l|) +
+# log2(n) guard bits are used, where log2(|l|) ~ log2(log2(|z|)).
+log_guarded(f, n::Integer, z::ComplexOrReal) = f()
+
+function log_guarded(f, n::Integer, z::ComplexOrReal{BigFloat})
+    guard = 8 + ndigits(n, base = 2) + ndigits(exponent(maxabs(z)), base = 2)
+    setprecision(f, BigFloat, precision(BigFloat) + guard)*one(BigFloat)
 end
 
 # returns lim_{x -> ±Inf} Re[Li(n,x)]
